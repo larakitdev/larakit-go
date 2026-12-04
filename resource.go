@@ -455,16 +455,23 @@ func (s *Resource[T]) index(r *web.Request) *web.Response {
 	if bad != nil {
 		return bad
 	}
+	desc := false
 	if sort := cmp.Or(q.Get("sort"), s.sort); sort != "" {
-		key, desc := strings.CutPrefix(sort, "-")
+		var key string
+		key, desc = strings.CutPrefix(sort, "-")
 		i := slices.IndexFunc(s.columns, func(c Column) bool { return c.CanSort && c.Key == key })
 		if i < 0 {
 			return web.Invalid("sort", "This column can't be sorted.")
 		}
 		b = order(b, s.columns[i].place, desc)
 	}
-	// The key makes the order, and so the pages, stable.
-	page, err := b.OrderBy(s.keyColumn()).Paginate(r, r.Page(size))
+	// The key makes the order, and so the pages, stable. It goes the same way, so one index serves both.
+	if desc {
+		b = b.OrderByDesc(s.keyColumn())
+	} else {
+		b = b.OrderBy(s.keyColumn())
+	}
+	page, err := b.Paginate(r, r.Page(size))
 	if err != nil {
 		return web.Fail(err)
 	}
