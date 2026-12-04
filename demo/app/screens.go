@@ -18,7 +18,7 @@ func Orders() *larakit.Resource[Order] {
 			larakit.Badge("status", "Status").Sortable().Colors(statusColors),
 			larakit.Text("total", "Total").Money("USD").Sortable().End(),
 			larakit.Text("placed_at", "Placed").DateTime().Sortable().NoWrap(),
-			larakit.Text("tracking", "Tracking").Placeholder("—").Toggleable(),
+			larakit.Text("tracking", "Tracking").Placeholder("—").Hidden(),
 		).
 		DefaultSort("-placed_at").
 		Viewable().
@@ -195,6 +195,11 @@ func dashboard() []*larakit.Widget {
 		d := larakit.Dates(ctx)
 		return model.Query[Order]().Where("placed_at", ">=", d.From).Where("placed_at", "<", d.Until)
 	}
+	// before is the same number of days just before the chosen ones, to compare with.
+	before := func(ctx context.Context) *model.Builder[Order] {
+		d := larakit.Dates(ctx)
+		return model.Query[Order]().Where("placed_at", ">=", d.From.Add(-d.Until.Sub(d.From))).Where("placed_at", "<", d.From)
+	}
 	return []*larakit.Widget{
 		larakit.Stats("overview", "Overview", func(ctx context.Context) ([]larakit.Stat, error) {
 			// The database adds up; only the totals come here.
@@ -203,6 +208,14 @@ func dashboard() []*larakit.Widget {
 				return nil, err
 			}
 			orders, err := inRange(ctx).Count(ctx)
+			if err != nil {
+				return nil, err
+			}
+			earlier, err := before(ctx).WhereIn("status", earning).Sum[float64](ctx, "total")
+			if err != nil {
+				return nil, err
+			}
+			earlierOrders, err := before(ctx).Count(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -216,9 +229,9 @@ func dashboard() []*larakit.Widget {
 				return nil, err
 			}
 			return []larakit.Stat{
-				{Label: "Revenue", Value: dollars(revenue), Note: fmt.Sprintf("from %d paid orders", paid)},
-				{Label: "Orders", Value: orders, Screen: "orders"},
-				{Label: "Average order", Value: dollars(revenue / float64(max(paid, 1)))},
+				{Label: "Revenue", Value: dollars(revenue), Note: trend(revenue, earlier, len(d.Days()))},
+				{Label: "Orders", Value: orders, Screen: "orders", Note: trend(float64(orders), float64(earlierOrders), len(d.Days()))},
+				{Label: "Average order", Value: dollars(revenue / float64(max(paid, 1))), Note: fmt.Sprintf("from %d paid orders", paid)},
 				{Label: "New customers", Value: customers, Screen: "customers"},
 			}, nil
 		}).Wide(),
@@ -254,12 +267,33 @@ func dashboard() []*larakit.Widget {
 			return q.OrderByDesc("placed_at")
 		},
 			larakit.Text("number", "Order"), larakit.Text("customer.name", "Customer"),
-			larakit.Badge("status", "Status").Colors(statusColors), larakit.Text("total", "Total").Money("USD").End(),
-		).Wide(),
+			larakit.Badge("status", "Status").Colors(statusColors).Labels(statusLabels()), larakit.Text("total", "Total").Money("USD").End(),
+		),
 		larakit.List("low-stock", "Running low", 6, func(_ context.Context, q *model.Builder[Product]) *model.Builder[Product] {
 			return q.Where("stock", "<", 10).WhereEq("active", true).OrderBy("stock")
 		}, larakit.Text("name", "Product"), larakit.Text("stock", "In stock").End()),
 	}
+}
+
+// trend compares a number with the one of the days before, such as "↑ 12% vs. previous 30 days".
+func trend(now, then float64, days int) string {
+	if then == 0 {
+		return ""
+	}
+	change := (now - then) / then * 100
+	arrow := "↑"
+	if change < 0 {
+		arrow, change = "↓", -change
+	}
+	return fmt.Sprintf("%s %.0f%% vs. previous %d days", arrow, change, days)
+}
+
+func statusLabels() map[string]string {
+	labels := map[string]string{}
+	for _, s := range statuses {
+		labels[fmt.Sprint(s.Value)] = s.Label
+	}
+	return labels
 }
 
 func dollars(v float64) string {

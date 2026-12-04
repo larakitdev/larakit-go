@@ -503,7 +503,19 @@ func (s *Resource[T]) show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"id": id(&m), "version": version, "values": values, "can": s.can(r, &m)})
+	// The cells show it as the table does, such as on a view page.
+	cells := make(map[string]any, len(s.columns))
+	if len(s.with) > 0 {
+		shown, err := s.start(r).FromRoute(r, "id")
+		if err != nil {
+			return web.Fail(err)
+		}
+		m = shown
+	}
+	for _, c := range s.columns {
+		c.put(cells, &m)
+	}
+	return web.JSON(map[string]any{"id": id(&m), "version": version, "values": values, "cells": cells, "can": s.can(r, &m)})
 }
 
 func (s *Resource[T]) store(r *web.Request) *web.Response {

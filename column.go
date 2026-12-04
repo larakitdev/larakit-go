@@ -28,6 +28,7 @@ type Look struct {
 	Tooltip     string            `json:"tooltip,omitzero"`
 	Placeholder string            `json:"placeholder,omitzero"`
 	Colors      map[string]string `json:"colors,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
 }
 
 var (
@@ -110,6 +111,10 @@ func (c Column) Placeholder(text string) Column { c.Look.Placeholder = text; ret
 // Colors sets a badge's color for each value: gray, primary, info, success, warning or danger.
 func (c Column) Colors(colors map[string]string) Column { c.Look.Colors = maps.Clone(colors); return c }
 
+// Labels sets the text a badge shows for each value, such as Shipped for shipped.
+// A badge of a field with options already shows their labels.
+func (c Column) Labels(labels map[string]string) Column { c.Look.Labels = maps.Clone(labels); return c }
+
 // Round shows a picture as a circle.
 func (c Column) Round() Column { c.Look.Round = true; return c }
 
@@ -145,6 +150,9 @@ func (c *Column) prepare(t reflect.Type) (err error) {
 	}
 	if l.Colors != nil && c.Type != "badge" {
 		errs = append(errs, bad("only a badge has colors"))
+	}
+	if l.Labels != nil && c.Type != "badge" {
+		errs = append(errs, bad("only a badge has labels"))
 	}
 	for _, color := range l.Colors {
 		if !slices.Contains(tones, color) {
