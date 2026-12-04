@@ -56,3 +56,20 @@ func TestBarCanBeEmpty(t *testing.T) {
 		t.Error(page)
 	}
 }
+
+func TestLogout(t *testing.T) {
+	out := 0
+	c := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel)
+		p.Login, p.Logout = "/login", func(*web.Request) error { out++; return nil }
+	})
+	menu := dig(c.GetJSON("/admin/api/panel").AssertOK().JSON[any](), "userMenu").([]any)
+	last := menu[len(menu)-1].(map[string]any)
+	if last["label"] != "Log out" || last["href"] != "/admin/logout" || last["post"] != true {
+		t.Errorf("last line: %v", last)
+	}
+	c.PostJSON("/admin/logout", nil).AssertRedirect("/login")
+	if out != 1 {
+		t.Errorf("logged out %d times", out)
+	}
+}

@@ -71,8 +71,11 @@ type Panel struct {
 	layout Layout
 	// User says who is using the panel. With it, the topbar has a user menu. nil hides the menu.
 	User func(r *web.Request) *Visitor
-	// UserMenu has more lines for the user menu, such as a profile or logging out.
+	// UserMenu has more lines for the user menu, such as a profile.
 	UserMenu []Link
+	// Logout puts "Log out" at the end of the user menu. Pass auth.Logout. People sign out with a
+	// POST to Path+"/logout" and go to Login, or to "/".
+	Logout func(r *web.Request) error
 	// Links are buttons in the topbar.
 	Links []Link
 	// Notifications puts a bell in the topbar.
@@ -225,6 +228,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return res
 	})
 	app.Web(func(route *routing.Router, _ *config.Config) {
+		if p.Logout != nil {
+			route.Post(p.Path+"/logout", p.logout)
+		}
 		route.Middleware(guard).Group(func(route *routing.Router) {
 			route.Get(p.Path, p.shell)
 			route.Get(p.Path+"/api/panel", p.define)
@@ -306,6 +312,22 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	if icons == nil {
 		icons = map[string]string{}
 	}
-	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "user": user, "userMenu": defineLinks(r, p.UserMenu), "links": defineLinks(r, p.Links),
+	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "user": user, "userMenu": p.userMenu(r), "links": defineLinks(r, p.Links),
 		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
+}
+
+// userMenu is the lines of the user menu, with "Log out" last.
+func (p *Panel) userMenu(r *web.Request) []map[string]any {
+	menu := defineLinks(r, p.UserMenu)
+	if p.Logout != nil {
+		menu = append(menu, map[string]any{"label": "Log out", "href": p.Path + "/logout", "icon": "logout", "post": true})
+	}
+	return menu
+}
+
+func (p *Panel) logout(r *web.Request) *web.Response {
+	if err := p.Logout(r); err != nil {
+		return web.Fail(err)
+	}
+	return web.Redirect(cmp.Or(p.Login, "/"))
 }
