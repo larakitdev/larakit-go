@@ -2,6 +2,7 @@
 package larakit
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -38,6 +39,9 @@ type Screen interface {
 	routes(route *routing.Router, prefix string)
 }
 
+// DefaultCSP is the policy of the panel's page: only its own scripts, and nothing may frame it.
+const DefaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 // Panel is a Laravel package that serves an admin panel.
 type Panel struct {
 	Name string
@@ -45,7 +49,14 @@ type Panel struct {
 	Path string
 	// Access decides who may enter. It is required: a nil Access stops the
 	// application from starting, so that a panel is never open by accident.
-	Access  func(r *web.Request) bool
+	Access func(r *web.Request) bool
+	// Login is where people sign in, such as "/login". A visitor that Access refuses is
+	// sent there from the panel, and the panel's requests answer 401, so that the UI keeps
+	// an open form and asks them to sign in again in another tab.
+	Login string
+	// CSP replaces the Content-Security-Policy of the panel's page, which is [DefaultCSP].
+	// "-" sends none. Widen it, such as for images of another site, rather than drop it.
+	CSP     string
 	Screens []Screen
 	// Dashboard is the first page. Without widgets, the first screen is.
 	Dashboard []*Widget
@@ -182,13 +193,36 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		if !p.Access(r) {
-			return web.Abort(403)
+			switch {
+			case p.Login == "":
+				return web.Abort(403)
+			case strings.HasPrefix(r.URL.Path, p.Path+"/api/"):
+				return web.JSON(map[string]any{"message": "Please sign in again.", "login": p.Login}).WithStatus(401)
+			}
+			return web.Redirect(p.Login)
 		}
 		if p.Roles != nil {
 			// The permissions are read once, so a role that was taken counts from the next request.
 			r = r.WithContext(context.WithValue(r, givenKey{}, p.Roles.load(r)))
 		}
-		return next(r)
+		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.URL.Path == p.Path
+		res := next(r)
+		set := func(key, value string) {
+			if res.Header.Get(key) == "" {
+				res.Header.Set(key, value)
+			}
+		}
+		set("X-Content-Type-Options", "nosniff")
+		set("Referrer-Policy", "same-origin")
+		set("X-Frame-Options", "DENY")
+		if csp := cmp.Or(p.CSP, DefaultCSP); page && csp != "-" {
+			set("Content-Security-Policy", csp)
+		}
+		if api {
+			// What an admin saw is not kept on a shared computer.
+			set("Cache-Control", "no-store")
+		}
+		return res
 	})
 	app.Web(func(route *routing.Router, _ *config.Config) {
 		route.Middleware(guard).Group(func(route *routing.Router) {

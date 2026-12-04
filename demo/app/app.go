@@ -70,6 +70,15 @@ func (f *TopicInput) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(40), rule.Unique("topics", "name")))
 }
 
+// NoteInput is what the note actions ask for.
+type NoteInput struct {
+	Text string `json:"text"`
+}
+
+func (f *NoteInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Text, rule.Required, rule.Max(200)))
+}
+
 func addTopic(ctx context.Context, in TopicInput) (larakit.Choice, error) {
 	t := Topic{Name: in.Name}
 	err := model.Create(ctx, &t)
@@ -155,7 +164,8 @@ func Posts() *larakit.Resource[Post] {
 			larakit.Text("category", "Category").Placeholder("None").Description("note").Hidden(),
 			larakit.Text("internal", "Internal").Hidden(),
 		).
-		Form(fill,
+		Viewable().
+		Form(fill, larakit.Tabs(larakit.Tab("Post",
 			larakit.TextInput("title", "Title"),
 			larakit.SelectFrom[User]("user_id", "Author", "name", nil).Default("1").
 				Creating(addUser, larakit.TextInput("name", "Name")).
@@ -176,6 +186,7 @@ func Posts() *larakit.Resource[Post] {
 				Creating(addTopic, larakit.TextInput("name", "Name")),
 			larakit.Textarea("note", "Publishing note").VisibleWhen("status", "published"),
 			larakit.CustomField("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}),
+		), larakit.Tab("Publishing",
 			larakit.Section("Publishing",
 				larakit.Toggle("featured", "Featured").OnColor("success").Helper("Shown first on the home page."),
 				larakit.TextInput("priority", "Priority").Integer().Min(0).Max(10).Suffix("of 10").Default(0).VisibleWhen("featured", "true"),
@@ -191,7 +202,7 @@ func Posts() *larakit.Resource[Post] {
 				larakit.TextInput("pass", "Password").Password().Revealable().SpanFull(),
 				larakit.TextInput("internal", "Internal").Default("kept").AllowSee(func(context.Context) bool { return false }),
 			).Description("When and to whom the post is shown").Columns(2).Collapsible().SpanFull(),
-		).
+		))).
 		Filters(
 			larakit.SelectFilter[Post]("status", "Status", larakit.Choice{Value: "draft", Label: "Draft"}, larakit.Choice{Value: "published", Label: "Published"}),
 			larakit.SelectFilter[Post]("rating", "Rating", larakit.Choice{Value: "0", Label: "None"}, larakit.Choice{Value: "4", Label: "4 stars"}, larakit.Choice{Value: "5", Label: "5 stars"}).Multiple(),
@@ -205,9 +216,13 @@ func Posts() *larakit.Resource[Post] {
 		).
 		PerPage(10, 25, 50).DefaultPerPage(25).
 		Empty("No posts found", "Try another search or fewer filters.").
-		Actions(action.New("delete", "Delete", func(ctx context.Context, p *Post) (string, error) {
-			return "Post deleted.", remove(ctx, p)
-		}).Confirm("Delete this post?").Danger().Icon("trash").Authorize(mayDelete)).
+		Deletable().AllowDelete(mayDelete).
+		Actions(larakit.Ask("note", "Note", func(_ context.Context, p *Post, in NoteInput) (string, error) {
+			return "Noted on " + p.Title + ": " + in.Text, nil
+		}, larakit.Textarea("text", "Note").Required()).Icon("edit")).
+		HeaderActions(larakit.HeaderAsk("hello", "Say hello", func(_ context.Context, in NoteInput) (string, error) {
+			return "Hello, " + in.Text + ".", nil
+		}, larakit.TextInput("text", "Name").Required()).Icon("help")).
 		BulkActions(
 			action.NewBulk("publish", "Publish", func(ctx context.Context, posts []*Post) (string, error) {
 				for _, p := range posts {
@@ -218,14 +233,6 @@ func Posts() *larakit.Resource[Post] {
 				}
 				return fmt.Sprintf("%d published.", len(posts)), nil
 			}),
-			action.NewBulk("delete", "Delete", func(ctx context.Context, posts []*Post) (string, error) {
-				for _, p := range posts {
-					if err := remove(ctx, p); err != nil {
-						return "", err
-					}
-				}
-				return fmt.Sprintf("%d deleted.", len(posts)), nil
-			}).Confirm("Delete the chosen posts?").Danger().Icon("trash").Authorize(mayDelete),
 		).
 		// A post titled "Hidden" is kept from everyone, to show a rule for one record.
 		AllowViewRecord(func(_ context.Context, p *Post) bool { return p.Title != "Hidden" })
@@ -239,13 +246,6 @@ func Topics() *larakit.Resource[Topic] {
 }
 
 func mayDelete(_ context.Context, p *Post) bool { return p.ID != 1 }
-
-func remove(ctx context.Context, p *Post) error {
-	if _, err := model.Sync(ctx, p, "topics", []int64{}); err != nil {
-		return err
-	}
-	return model.Delete(ctx, p)
-}
 
 func average(ctx context.Context) (float64, error) {
 	posts, err := model.Query[Post]().Get(ctx)

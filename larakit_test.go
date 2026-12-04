@@ -160,6 +160,30 @@ func TestAccessIsEnforcedOnEveryRoute(t *testing.T) {
 	c.PostJSON("/admin/api/posts/2/actions/delete", map[string]any{}).AssertStatus(http.StatusForbidden)
 }
 
+func TestSecurityHeaders(t *testing.T) {
+	c := client(t, nil)
+	page := c.Get("/admin").AssertOK()
+	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self'") {
+		t.Errorf("the page's policy is %q", csp)
+	}
+	api := c.GetJSON("/admin/api/posts").AssertOK()
+	for key, want := range map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": ""} {
+		if got := api.Header.Get(key); got != want {
+			t.Errorf("%s is %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestLoginKeepsTheFormOpen(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel)
+		p.Access, p.Login = func(*web.Request) bool { return false }, "/login"
+	})
+	c.Get("/admin").AssertRedirect("/login")
+	c.PutJSON("/admin/api/posts/1", map[string]any{}).AssertUnauthorized().AssertJSONPath("login", "/login")
+	c.GetJSON("/admin/api/panel").AssertUnauthorized()
+}
+
 func TestQueryCountDoesNotGrowWithRows(t *testing.T) {
 	n := 0
 	c := client(t, func(o *laravel.Options) { o.QueryListener = func(context.Context, db.ExecutedQuery) { n++ } })

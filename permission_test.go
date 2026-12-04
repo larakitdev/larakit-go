@@ -97,7 +97,7 @@ func TestCanOpensOnePermission(t *testing.T) {
 
 // demoPermissions is what the demo panel lets people do. The Rust test has the same list.
 var demoPermissions = []string{
-	"posts.view", "posts.create", "posts.update", "posts.action.delete", "posts.bulk.publish",
+	"posts.view", "posts.create", "posts.update", "posts.action.note", "posts.action.delete", "posts.action.hello", "posts.bulk.publish",
 	"topics.view",
 	"page.stars/ratings",
 	"widget.overview", "widget.by-status", "widget.per-day", "widget.trend", "widget.by-author", "widget.latest", "widget.secret", "widget.stars-average",

@@ -20,6 +20,8 @@ type Info struct {
 	Question string `json:"confirm"`
 	IsDanger bool   `json:"danger"`
 	Symbol   string `json:"icon"`
+	// Form holds the fields that a user fills in before the action runs, if any.
+	Form any `json:"form,omitempty"`
 }
 
 // Name is the action's name.

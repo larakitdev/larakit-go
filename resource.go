@@ -70,6 +70,7 @@ type Resource[T any] struct {
 	columns     []Column
 	fields      []Field
 	actions     []action.Action[T]
+	headers     []action.Action[None]
 	with        []string
 	read        func(r *web.Request) (func(m *T), error)
 	update      func(ctx context.Context, m *T) bool
@@ -84,6 +85,9 @@ type Resource[T any] struct {
 	sizes       []int
 	size        int
 	table       tableLook
+	viewable    bool
+	deletable   bool
+	mayDelete   func(ctx context.Context, m *T) bool
 	items       []Item
 	formColumns int
 	formWidth   string
@@ -131,6 +135,10 @@ func (s *Resource[T]) PerPage(sizes ...int) *Resource[T] { s.sizes = sizes; retu
 // DefaultPerPage is how many records a page has at first.
 func (s *Resource[T]) DefaultPerPage(size int) *Resource[T] { s.size = size; return s }
 
+// Viewable gives every row a button that shows the record in its form, read only.
+// Visitors who may change it can go on to edit it.
+func (s *Resource[T]) Viewable() *Resource[T] { s.viewable = true; return s }
+
 // Striped gives every second row a background.
 func (s *Resource[T]) Striped() *Resource[T] { s.table.Striped = true; return s }
 
@@ -153,6 +161,9 @@ func (s *Resource[T]) icons() []string {
 		names = append(names, a.Symbol)
 	}
 	for _, a := range s.bulkActions {
+		names = append(names, a.Symbol)
+	}
+	for _, a := range s.headers {
 		names = append(names, a.Symbol)
 	}
 	return names
@@ -243,11 +254,15 @@ func (s *Resource[T]) bulkPermission(name string) string {
 }
 
 func (s *Resource[T]) permissions() []Permission {
+	s.addDelete()
 	list := []Permission{{Name: s.name + ".view", Label: "View", Group: s.label}}
 	if s.read != nil {
 		list = append(list, Permission{Name: s.name + ".create", Label: "Create", Group: s.label}, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
 	}
 	for _, a := range s.actions {
+		list = append(list, Permission{Name: s.name + ".action." + a.Name(), Label: a.Text, Group: s.label})
+	}
+	for _, a := range s.headers {
 		list = append(list, Permission{Name: s.name + ".action." + a.Name(), Label: a.Text, Group: s.label})
 	}
 	for _, a := range s.bulkActions {
@@ -282,6 +297,7 @@ func (s *Resource[T]) canUpdate(ctx context.Context, m *T) bool {
 }
 
 func (s *Resource[T]) prepare() error {
+	s.addDelete()
 	t := reflect.TypeFor[T]()
 	var errs []error
 	seen := map[string]bool{}
@@ -315,10 +331,19 @@ func (s *Resource[T]) prepare() error {
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
 	}
 	errs = append(errs, s.checkForm())
+	if s.viewable && len(s.fields) == 0 {
+		errs = append(errs, fmt.Errorf("larakit: %s is viewable, so it needs a form", s.name))
+	}
 	names := map[string]bool{}
 	for _, a := range s.actions {
 		if !a.Valid() || names[a.Name()] {
 			errs = append(errs, fmt.Errorf("larakit: action %q of %s needs a unique name and a function", a.Name(), s.name))
+		}
+		names[a.Name()] = true
+	}
+	for _, a := range s.headers {
+		if !a.Valid() || names[a.Name()] {
+			errs = append(errs, fmt.Errorf("larakit: header action %q of %s needs a name that no other action has, and a function", a.Name(), s.name))
 		}
 		names[a.Name()] = true
 	}
@@ -361,6 +386,12 @@ func (s *Resource[T]) check(types map[string]bool) error {
 	for _, c := range s.columns {
 		errs = append(errs, checkType(types, columnTypes, "column", c.Type))
 	}
+	for _, a := range s.actions {
+		errs = append(errs, checkAsk(a.Name(), a.Form, types))
+	}
+	for _, a := range s.headers {
+		errs = append(errs, checkAsk(a.Name(), a.Form, types))
+	}
 	for _, f := range s.fields {
 		errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
 		if n := f.Choosing.New; n != nil {
@@ -386,9 +417,9 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 		filters = append(filters, f.field)
 	}
 	return map[string]any{
-		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx),
+		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx), "view": s.viewable,
 		"columns": append([]Column{}, s.columns...), "fields": s.formFields(ctx), "form": s.formLayout(), "actions": actions,
-		"filters": filters, "bulk": bulk, "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.table,
+		"filters": filters, "bulk": bulk, "headerActions": s.headerInfo(ctx), "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.table,
 	}
 }
 
@@ -619,6 +650,7 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Post(base, seen(s.store))
 	route.Get(base+"/filters/{filter}", seen(s.filterChoices))
 	route.Post(base+"/bulk/{action}", seen(s.bulk))
+	route.Post(base+"/actions/{action}", seen(s.headerAct))
 	route.Get(base+"/options/{field}", seen(s.choose))
 	route.Post(base+"/options/{field}", seen(s.addChoice))
 	route.Get(base+"/{id}", seen(s.show))

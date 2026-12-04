@@ -126,6 +126,20 @@ func Fieldset(label string, items ...Item) Group {
 	return Group{Type: "fieldset", Heading: label, items: items}
 }
 
+// Tabs shows one [Tab] at a time.
+func Tabs(tabs ...Group) Group {
+	items := make([]Item, len(tabs))
+	for i, t := range tabs {
+		items[i] = t
+	}
+	return Group{Type: "tabs", items: items}
+}
+
+// Tab is one tab of [Tabs]. A tab with an error opens by itself.
+func Tab(label string, items ...Item) Group {
+	return Group{Type: "tab", Heading: label, items: items}
+}
+
 // Grid puts fields next to each other. On a phone they are below each other.
 func Grid(columns int, items ...Item) Group {
 	return Group{Type: "grid", Grid: columns, items: items}
@@ -185,9 +199,16 @@ func layout(items []Item) (fields []Field, places []any) {
 	return fields, places
 }
 
-func checkLayout(items []Item, keys map[string]bool) error {
+func checkLayout(items []Item, keys map[string]bool, parent string) error {
 	var errs []error
 	for _, it := range items {
+		kind := "field"
+		if g, ok := it.(Group); ok {
+			kind = g.Type
+		}
+		if (parent == "tabs") != (kind == "tab") {
+			errs = append(errs, errors.New("larakit: tabs hold tabs, and a tab is only in tabs"))
+		}
 		switch it := it.(type) {
 		case Field:
 			errs = append(errs, checkConditions(it.Key, keys, it.Visible, it.Needed, it.Locked))
@@ -199,7 +220,7 @@ func checkLayout(items []Item, keys map[string]bool) error {
 			if it.Type != "section" && (it.CanCollapse || it.IsAside || it.IsCompact || it.Text != "") {
 				errs = append(errs, fmt.Errorf("larakit: %s: only a section can have a description, close, be aside or compact", name))
 			}
-			errs = append(errs, checkConditions(name, keys, it.Visible), checkLayout(it.items, keys))
+			errs = append(errs, checkConditions(name, keys, it.Visible), checkLayout(it.items, keys, it.Type))
 		}
 	}
 	return errors.Join(errs...)
@@ -651,7 +672,7 @@ func (s *Resource[T]) checkForm() error {
 	if s.formWidth != "" && !slices.Contains([]string{"sm", "md", "lg", "xl", "full"}, s.formWidth) {
 		errs = append(errs, fmt.Errorf("larakit: %s: there is no form width %s", s.name, s.formWidth))
 	}
-	return errors.Join(append(errs, checkLayout(s.items, keys))...)
+	return errors.Join(append(errs, checkLayout(s.items, keys, ""))...)
 }
 
 func (s *Resource[T]) formLayout() map[string]any {
