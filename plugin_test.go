@@ -9,8 +9,8 @@ import (
 	"testing/fstest"
 
 	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/demo/app"
-	"github.com/larakitdev/larakit/go/demo/stars"
+	"github.com/larakitdev/larakit/go/internal/testapp/app"
+	"github.com/larakitdev/larakit/go/internal/testapp/stars"
 	laravel "go.laravel.com"
 	"go.laravel.com/web"
 )
@@ -86,7 +86,7 @@ func TestPluginsAreChecked(t *testing.T) {
 		"page no label":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "", nothing)} })}},
 		"nav":             {Layout: larakit.Layout{Nav: "bottom"}},
 		"width":           {Layout: larakit.Layout{Width: "10px"}},
-		"form":            {Layout: larakit.Layout{Form: "page"}},
+		"form":            {Layout: larakit.Layout{Form: "modal"}},
 		"no plugin":       {Screens: []larakit.Screen{app.Posts()}},
 		"other preset":    {Theme: larakit.Theme{Preset: "stars/night"}},
 		"unknown widget": {Plugins: []*larakit.Plugin{star()}, Dashboard: []*larakit.Widget{larakit.CustomWidget("stars/stars", "a", "",

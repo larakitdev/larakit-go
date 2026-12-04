@@ -1,3 +1,4 @@
+// Command demo runs Larakit Shop, an example admin panel for a small online store.
 package main
 
 import (

@@ -1,4 +1,4 @@
-// Package app is the demo application. It is open to everyone, so run it only on your own machine.
+// Package app is the application the tests run against: every feature, with the example plugin. It is open to everyone, so run it only on your own machine.
 package app
 
 import (
@@ -13,7 +13,7 @@ import (
 
 	larakit "github.com/larakitdev/larakit/go"
 	"github.com/larakitdev/larakit/go/action"
-	"github.com/larakitdev/larakit/go/demo/stars"
+	"github.com/larakitdev/larakit/go/internal/testapp/stars"
 	laravel "go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"

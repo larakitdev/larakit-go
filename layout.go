@@ -15,7 +15,8 @@ type Layout struct {
 	Topbar string `json:"topbar"`
 	// Width is "full" (default) or "narrow".
 	Width string `json:"width"`
-	// Form is "dialog" (default), in the middle of the page, or "drawer", at its side.
+	// Form is "dialog" (default), in the middle of the page, "drawer", at its side, or "page": each
+	// record has pages of its own to create, view and edit it, with addresses that can be shared.
 	Form string `json:"form"`
 }
 
@@ -31,7 +32,7 @@ func (l Layout) prepare() (Layout, error) {
 		{"nav", &l.Nav, []string{"side", "top"}},
 		{"topbar", &l.Topbar, []string{"on", "off"}},
 		{"width", &l.Width, []string{"full", "narrow"}},
-		{"form", &l.Form, []string{"dialog", "drawer"}},
+		{"form", &l.Form, []string{"dialog", "drawer", "page"}},
 	} {
 		if *o.value == "" {
 			*o.value = o.known[0]
