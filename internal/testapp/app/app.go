@@ -15,6 +15,7 @@ import (
 	"github.com/larakitdev/larakit-go/action"
 	"github.com/larakitdev/larakit-go/internal/testapp/stars"
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/db/mysql"
@@ -240,7 +241,24 @@ func Posts() *larakit.Resource[Post] {
 			}),
 		).
 		// A post titled "Hidden" is kept from everyone, to show a rule for one record.
-		AllowViewRecord(func(_ context.Context, p *Post) bool { return p.Title != "Hidden" })
+		AllowViewRecord(func(_ context.Context, p *Post) bool { return p.Title != "Hidden" }).
+		// The tests stand in for a signed-in author with a header, to show a query for each visitor.
+		Query(func(ctx context.Context, q *model.Builder[Post]) *model.Builder[Post] {
+			if id, ok := ctx.Value(authorKey{}).(string); ok {
+				return q.WhereEq("user_id", id)
+			}
+			return q
+		})
+}
+
+type authorKey struct{}
+
+// onlyAuthor keeps the author of X-Only-Author with the request, as signing in would.
+func onlyAuthor(r *web.Request, next web.Next) *web.Response {
+	if id := r.Header.Get("X-Only-Author"); id != "" {
+		r = r.WithContext(context.WithValue(r.Context(), authorKey{}, id))
+	}
+	return next(r)
 }
 
 // Topics is only for admins. The demo has none, so nobody sees the screen.
@@ -465,6 +483,9 @@ func Options() laravel.Options {
 	return laravel.Options{
 		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
 		Migrations: Migrations,
+		Middleware: func(m *laravel.Middleware, _ *config.Config) {
+			m.Web.Append(web.MiddlewareFunc(onlyAuthor))
+		},
 		Packages: []laravel.Package{&larakit.Panel{
 			Name: "Larakit", Path: "/admin",
 			Access:    func(*web.Request) bool { return true },
