@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -131,7 +132,12 @@ func (p *Page) define(ctx context.Context) map[string]any {
 	}
 	out := map[string]any{"name": p.name, "label": p.label, "icon": p.icon, "group": p.group, "description": p.description, "actions": actions, "widgets": widgets}
 	if p.form != nil {
-		out["form"] = map[string]any{"fields": p.form.fields, "canSave": p.canSave(ctx)}
+		out["form"] = map[string]any{
+			"fields":  p.form.fields,
+			"items":   p.form.places,
+			"columns": cmp.Or(p.form.columns, 1),
+			"canSave": p.canSave(ctx),
+		}
 	}
 	return out
 }

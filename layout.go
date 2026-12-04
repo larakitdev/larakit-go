@@ -21,10 +21,16 @@ type Layout struct {
 	// Groups is "fixed" (default) or "collapsible": a click on a heading of the side menu folds its
 	// group away, and the browser remembers it.
 	Groups string `json:"groups"`
+	// LoadingDelay is how many milliseconds to wait before showing a loading skeleton.
+	// Fast responses under this threshold show nothing. Defaults to 150 when 0; negative means 0.
+	LoadingDelay int `json:"loadingDelay"`
 }
 
+// DefaultLoadingDelay is the default delay (in ms) before a loading skeleton appears.
+const DefaultLoadingDelay = 150
+
 // Parts are what a plugin's script can replace. They are part of the protocol.
-var Parts = []string{"nav", "topbar", "table", "form", "dashboard"}
+var Parts = []string{"nav", "topbar", "table", "form", "dashboard", "loading", "empty"}
 
 func (l Layout) prepare() (Layout, error) {
 	for _, o := range []struct {
@@ -44,6 +50,14 @@ func (l Layout) prepare() (Layout, error) {
 		if !slices.Contains(o.known, *o.value) {
 			return l, fmt.Errorf("larakit: unknown layout %s %q", o.name, *o.value)
 		}
+	}
+	switch {
+	case l.LoadingDelay == 0:
+		l.LoadingDelay = DefaultLoadingDelay
+	case l.LoadingDelay < 0:
+		l.LoadingDelay = 0
+	case l.LoadingDelay > 10000:
+		return l, fmt.Errorf("larakit: layout LoadingDelay %d must be at most 10000 ms", l.LoadingDelay)
 	}
 	return l, nil
 }

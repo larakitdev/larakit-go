@@ -70,6 +70,21 @@ type Panel struct {
 	// Dates puts a date filter on the dashboard, which starts with this many last days.
 	// Widgets read the choice with [Dates]. 0 is no filter.
 	Dates int
+	// Locale picks one of the 64 built-in languages (see [Locales]) or a custom locale
+	// provided via [Panel.LangDir], [Panel.LangFS], or [Panel.Translations]. Empty means "en".
+	Locale string
+	// LocaleOf chooses the language per request (for example from the user or session).
+	LocaleOf func(r *web.Request) string
+	// LangDir is a directory of `<locale>.json` override or custom language files.
+	// When empty, Larakit checks `lang/vendor/larakit` (and `lang/larakit`) if present.
+	// Set to "-" to disable filesystem lookups.
+	LangDir string
+	// LangFS embeds `<locale>.json` (or `vendor/larakit/<locale>.json`) override files.
+	LangFS fs.FS
+	// Translations overrides individual UI strings (or defines custom locales) per locale code.
+	Translations map[string]map[string]string
+	// TranslationsOf returns per-request message overrides for the resolved locale.
+	TranslationsOf func(r *web.Request, locale string) map[string]string
 	// Theme changes how the panel looks.
 	Theme Theme
 	theme Theme
@@ -140,6 +155,9 @@ func (p *Panel) Check() error {
 	}
 	p.theme = theme
 	if p.layout, err = p.Layout.prepare(); err != nil {
+		return err
+	}
+	if err := p.checkLocale(); err != nil {
 		return err
 	}
 	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true}
@@ -321,13 +339,14 @@ func asset(r *web.Request, namespace, name string) string {
 }
 
 func (p *Panel) shell(r *web.Request) *web.Response {
+	_, lang, dir, _ := p.resolveLocale(r)
 	icon := ""
 	if p.Favicon != "" {
 		icon = `<link rel="icon" href="` + html.EscapeString(p.Favicon) + `">`
 	}
-	return web.HTML(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+
-		html.EscapeString(p.Name)+`</title>`+icon+`<link rel="stylesheet" href="`+html.EscapeString(asset(r, "larakit", "style.css"))+`"></head><body><div id="larakit" data-path="`+
-		p.Path+`"></div><script type="module" src="`+html.EscapeString(asset(r, "larakit", "app.js"))+`"></script></body></html>`).WithHeader("Cache-Control", "no-cache")
+	return web.HTML(fmt.Sprintf(`<!doctype html><html lang="%s" dir="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>%s<link rel="stylesheet" href="%s"></head><body><div id="larakit" data-path="%s" data-loading-delay="%d"></div><script type="module" src="%s"></script></body></html>`,
+		html.EscapeString(lang), dir, html.EscapeString(p.Name), icon, html.EscapeString(asset(r, "larakit", "style.css")),
+		p.Path, p.layout.LoadingDelay, html.EscapeString(asset(r, "larakit", "app.js")))).WithHeader("Cache-Control", "no-cache")
 }
 
 func (p *Panel) define(r *web.Request) *web.Response {
@@ -375,15 +394,17 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	if icons == nil {
 		icons = map[string]string{}
 	}
-	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "user": user, "userMenu": p.userMenu(r), "links": defineLinks(r, p.Links),
+	locale, _, dir, messages := p.resolveLocale(r)
+	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
+		"user": user, "userMenu": p.userMenu(r, messages["nav.logout"]), "links": defineLinks(r, p.Links),
 		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.
-func (p *Panel) userMenu(r *web.Request) []map[string]any {
+func (p *Panel) userMenu(r *web.Request, logoutLabel string) []map[string]any {
 	menu := defineLinks(r, p.UserMenu)
 	if p.Logout != nil {
-		menu = append(menu, map[string]any{"label": "Log out", "href": p.Path + "/logout", "icon": "logout", "post": true})
+		menu = append(menu, map[string]any{"label": cmp.Or(logoutLabel, "Log out"), "href": p.Path + "/logout", "icon": "logout", "post": true})
 	}
 	return menu
 }

@@ -21,7 +21,7 @@ const (
 	Edit   = "edit"
 )
 
-var fieldTypes = []string{"text", "textarea", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden", "file"}
+var fieldTypes = []string{"text", "textarea", "rich", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden", "file"}
 
 // Condition is evaluated in the browser. Without values it asks whether the field has any.
 type Condition struct {
@@ -67,6 +67,7 @@ type FieldLook struct {
 	OnColor        string            `json:"onColor,omitzero"`
 	OffColor       string            `json:"offColor,omitzero"`
 	Span           int               `json:"span,omitzero"` // -1 is the whole row
+	Toolbar        []string          `json:"toolbar,omitempty"`
 }
 
 // Field is one form field. Its key is a column of the model and a JSON name of the input.
@@ -239,6 +240,9 @@ func checkConditions(name string, keys map[string]bool, lists ...[]Condition) er
 func TextInput(key, label string) Field { return Field{Key: key, Label: label, Type: "text"} }
 func Textarea(key, label string) Field  { return Field{Key: key, Label: label, Type: "textarea"} }
 
+// RichEditor edits formatted prose (headings, lists, links, quotes, code) and sends sanitized HTML.
+func RichEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "rich"} }
+
 // Checkbox edits a true or false value.
 func Checkbox(key, label string) Field { return Field{Key: key, Label: label, Type: "checkbox"} }
 
@@ -397,6 +401,12 @@ func (f Field) Password() Field {
 	return f
 }
 
+// Color picks a hex color with a visual swatch and text value.
+func (f Field) Color() Field { f.Look.Input = "color"; return f }
+
+// Toolbar sets which formatting buttons appear in a [RichEditor].
+func (f Field) Toolbar(buttons ...string) Field { f.Look.Toolbar = buttons; return f }
+
 // Revealable adds a button that shows a password.
 func (f Field) Revealable() Field { f.Look.Revealable = true; return f }
 
@@ -483,6 +493,9 @@ func (f Field) checkLook() error {
 	if (l.Autosize || l.Rows != 0) && f.Type != "textarea" {
 		return fail("only a textarea has rows")
 	}
+	if len(l.Toolbar) > 0 && f.Type != "rich" {
+		return fail("only a rich editor has a toolbar")
+	}
 	for _, c := range l.Colors {
 		if !slices.Contains(tones, c) {
 			return fail("there is no color " + c)
@@ -545,7 +558,7 @@ func (f Field) value(m any) any {
 	}
 	switch at := v.(type) {
 	case nil:
-		if f.Type == "text" && f.Look.Input != "number" || f.Type == "textarea" {
+		if f.Type == "text" && f.Look.Input != "number" || f.Type == "textarea" || f.Type == "rich" {
 			return ""
 		}
 	case time.Time:

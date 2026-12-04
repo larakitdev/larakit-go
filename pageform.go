@@ -12,22 +12,26 @@ import (
 // PageForm is a form on a page of the panel, such as the settings of a shop. [NewPageForm]
 // creates one, and [Page.Form] puts it on a page.
 type PageForm struct {
-	fields []Field
-	load   func(ctx context.Context) (any, error)
-	save   func(r *web.Request) (string, error)
+	items   []Item
+	fields  []Field
+	places  []any
+	columns int
+	load    func(ctx context.Context) (any, error)
+	save    func(r *web.Request) (string, error)
 }
 
-// NewPageForm makes a form for a page. load gives the values the form starts with, by the JSON
+// NewPageForm makes a form for a page. It accepts [Field] values and layout groups such as
+// [Section], [Tabs], [Fieldset] and [Grid]. load gives the values the form starts with, by the JSON
 // names of In. save gets what the visitor typed, validated by the rules of In, and answers with
 // a message:
 //
 //	larakit.NewPageForm(loadSettings, saveSettings,
 //		larakit.TextInput("name", "Shop name"),
 //		larakit.Toggle("open", "Open"))
-func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(ctx context.Context, in In) (string, error), fields ...Field) *PageForm {
+func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(ctx context.Context, in In) (string, error), items ...Item) *PageForm {
 	return &PageForm{
-		fields: append([]Field{}, fields...),
-		load:   func(ctx context.Context) (any, error) { return load(ctx) },
+		items: append([]Item{}, items...),
+		load:  func(ctx context.Context) (any, error) { return load(ctx) },
 		save: func(r *web.Request) (string, error) {
 			in, err := r.Validate[In]()
 			if err != nil {
@@ -38,26 +42,38 @@ func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(c
 	}
 }
 
+// Columns sets how many fields sit side by side on top level of the page form.
+func (f *PageForm) Columns(n int) *PageForm { f.columns = n; return f }
+
 // Form puts a form on the page, with a Save button. Saving needs the permission
 // page.{page}.save; without it, the form is shown read only.
 func (p *Page) Form(f *PageForm) *Page { p.form = f; return p }
 
 func (f *PageForm) check(page string, types map[string]bool) error {
-	if len(f.fields) == 0 {
+	if len(f.items) == 0 {
+		return fmt.Errorf("larakit: the form of the page %s has no fields", page)
+	}
+	if f.columns < 0 || f.columns > 12 {
+		return fmt.Errorf("larakit: page %s: a form has from 1 to 12 columns", page)
+	}
+	fields, places := layout(f.items)
+	if len(fields) == 0 {
 		return fmt.Errorf("larakit: the form of the page %s has no fields", page)
 	}
 	var errs []error
 	seen := map[string]bool{}
-	for _, field := range f.fields {
+	for _, field := range fields {
 		if seen[field.Key] {
 			return fmt.Errorf("larakit: the form of the page %s has two fields named %s", page, field.Key)
 		}
 		seen[field.Key] = true
-		errs = append(errs, checkType(types, fieldTypes, "field", field.Type), field.checkChoices())
+		errs = append(errs, checkType(types, fieldTypes, "field", field.Type), field.checkLook(), field.checkChoices())
 		if field.Choosing.Remote || field.Choosing.New != nil || field.Type == "hidden" || field.Type == "file" {
 			errs = append(errs, fmt.Errorf("larakit: page %s: a field of a page's form can't be remote, create options, be hidden or upload files", page))
 		}
 	}
+	errs = append(errs, checkLayout(f.items, seen, ""))
+	f.fields, f.places = fields, places
 	return errors.Join(errs...)
 }
 
