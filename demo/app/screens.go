@@ -41,12 +41,14 @@ func Orders() *larakit.Resource[Order] {
 			larakit.SelectFilterFrom[Order, Customer]("customer", "Customer", "name", nil).Column("customer_id"),
 			larakit.DateFilter[Order]("placed_at", "Placed"),
 		).
+		// A click on the row shows the order, so the row keeps the buttons small: an eye, and Edit in the menu.
+		ViewButton(larakit.Button{IconOnly: true}).EditButton(larakit.Button{InMenu: true}).
 		Actions(
 			larakit.Ask("ship", "Mark as shipped", func(ctx context.Context, o *Order, in ShipInput) (string, error) {
 				o.Status, o.Tracking = "shipped", in.Tracking
 				return "Order " + o.Number + " is on its way.", model.Save(ctx, o)
 			}, larakit.TextInput("tracking", "Tracking number").Required().Autofocus()).
-				Icon("truck").Authorize(func(_ context.Context, o *Order) bool { return o.Status == "paid" }),
+				Icon("truck").Color("success").Authorize(func(_ context.Context, o *Order) bool { return o.Status == "paid" }),
 			action.New("cancel", "Cancel", func(ctx context.Context, o *Order) (string, error) {
 				o.Status = "cancelled"
 				return "Order " + o.Number + " was cancelled.", model.Save(ctx, o)

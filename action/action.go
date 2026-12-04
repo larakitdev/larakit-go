@@ -20,6 +20,13 @@ type Info struct {
 	Question string `json:"confirm"`
 	IsDanger bool   `json:"danger"`
 	Symbol   string `json:"icon"`
+	// Tone is the color of the button's icon and text: gray, primary, info, success, warning or danger.
+	Tone string `json:"color,omitempty"`
+	// Bare shows only the icon, with the label as its tooltip.
+	Bare bool `json:"iconOnly,omitzero"`
+	// Place is "menu" or "row" for an action of a row. Empty lets the table decide:
+	// a row with more than one such action puts them in a menu.
+	Place string `json:"place,omitempty"`
 	// Form holds the fields that a user fills in before the action runs, if any.
 	Form any `json:"form,omitempty"`
 }
@@ -52,8 +59,20 @@ func (a Action[T]) Confirm(question string) Action[T] { a.Question = question; r
 // Danger marks an action that destroys something.
 func (a Action[T]) Danger() Action[T] { a.IsDanger = true; return a }
 
-// Icon is the picture on the button.
+// Icon is the picture on the button. Without one, the button shows its label only.
 func (a Action[T]) Icon(name string) Action[T] { a.Symbol = name; return a }
+
+// Color is the color of the button's icon and text: gray, primary, info, success, warning or danger.
+func (a Action[T]) Color(tone string) Action[T] { a.Tone = tone; return a }
+
+// IconOnly shows only the icon, with the label as its tooltip.
+func (a Action[T]) IconOnly() Action[T] { a.Bare = true; return a }
+
+// InMenu puts the action of a row in its ⋮ menu.
+func (a Action[T]) InMenu() Action[T] { a.Place = "menu"; return a }
+
+// Outside keeps the action of a row out of its ⋮ menu, as a button of its own.
+func (a Action[T]) Outside() Action[T] { a.Place = "row"; return a }
 
 // Authorize decides whether the action may run on a model. The default allows it.
 func (a Action[T]) Authorize(check func(ctx context.Context, m *T) bool) Action[T] {
@@ -82,8 +101,14 @@ func (a Bulk[T]) Confirm(question string) Bulk[T] { a.Question = question; retur
 // Danger marks an action that destroys something.
 func (a Bulk[T]) Danger() Bulk[T] { a.IsDanger = true; return a }
 
-// Icon is the picture on the button.
+// Icon is the picture on the button. Without one, the button shows its label only.
 func (a Bulk[T]) Icon(name string) Bulk[T] { a.Symbol = name; return a }
+
+// Color is the color of the button's icon and text: gray, primary, info, success, warning or danger.
+func (a Bulk[T]) Color(tone string) Bulk[T] { a.Tone = tone; return a }
+
+// IconOnly shows only the icon, with the label as its tooltip.
+func (a Bulk[T]) IconOnly() Bulk[T] { a.Bare = true; return a }
 
 // Authorize decides for each model whether the action may run on it. The others are skipped.
 func (a Bulk[T]) Authorize(check func(ctx context.Context, m *T) bool) Bulk[T] {

@@ -95,12 +95,49 @@ type Resource[T any] struct {
 
 // tableLook is how the table looks.
 type tableLook struct {
-	Striped     bool   `json:"striped,omitzero"`
-	IconActions bool   `json:"iconActions,omitzero"`
-	TextButtons bool   `json:"textButtons,omitzero"`
-	Poll        int    `json:"poll,omitzero"`
-	Empty       string `json:"empty,omitzero"`
-	Description string `json:"emptyDescription,omitzero"`
+	Striped     bool    `json:"striped,omitzero"`
+	IconActions bool    `json:"iconActions,omitzero"`
+	TextButtons bool    `json:"textButtons,omitzero"`
+	Poll        int     `json:"poll,omitzero"`
+	Empty       string  `json:"empty,omitzero"`
+	Description string  `json:"emptyDescription,omitzero"`
+	View        *Button `json:"viewButton,omitempty"`
+	Edit        *Button `json:"editButton,omitempty"`
+}
+
+// Button changes a row's View or Edit button. Fields left empty keep what it has.
+type Button struct {
+	Label string `json:"label,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+	// Color is the color of the icon and text: gray, primary, info, success, warning or danger.
+	Color string `json:"color,omitempty"`
+	// IconOnly shows only the icon, with the label as its tooltip.
+	IconOnly bool `json:"iconOnly,omitzero"`
+	// NoIcon shows only the label.
+	NoIcon bool `json:"noIcon,omitzero"`
+	// InMenu puts the button in the row's ⋮ menu.
+	InMenu bool `json:"inMenu,omitzero"`
+}
+
+func (b Button) check(name string) error {
+	if b.Color != "" && !slices.Contains(tones, b.Color) {
+		return fmt.Errorf("larakit: the %s button has no color %q", name, b.Color)
+	}
+	if b.IconOnly && b.NoIcon {
+		return fmt.Errorf("larakit: the %s button can't be both an icon only and have no icon", name)
+	}
+	return nil
+}
+
+// looks checks how an action's button looks.
+func looks(kind, name string, i action.Info) error {
+	if i.Tone != "" && !slices.Contains(tones, i.Tone) {
+		return fmt.Errorf("larakit: %s %q has no color %q", kind, name, i.Tone)
+	}
+	if i.Bare && i.Symbol == "" {
+		return fmt.Errorf("larakit: %s %q shows only its icon, so it needs one", kind, name)
+	}
+	return nil
 }
 
 // For starts a resource. name is its URL segment.
@@ -154,6 +191,12 @@ func (s *Resource[T]) IconActions() *Resource[T] { s.table.IconActions = true; r
 // TextButtons writes out the filter and column buttons, which are icons otherwise.
 func (s *Resource[T]) TextButtons() *Resource[T] { s.table.TextButtons = true; return s }
 
+// ViewButton changes the View button of each row, such as its color or whether it is in the ⋮ menu.
+func (s *Resource[T]) ViewButton(b Button) *Resource[T] { s.table.View = &b; return s }
+
+// EditButton changes the Edit button of each row, such as its color or whether it is in the ⋮ menu.
+func (s *Resource[T]) EditButton(b Button) *Resource[T] { s.table.Edit = &b; return s }
+
 // icons are the names of the icons that the screen uses.
 func (s *Resource[T]) icons() []string {
 	names := []string{s.icon}
@@ -165,6 +208,11 @@ func (s *Resource[T]) icons() []string {
 	}
 	for _, a := range s.headers {
 		names = append(names, a.Symbol)
+	}
+	for _, b := range []*Button{s.table.View, s.table.Edit} {
+		if b != nil {
+			names = append(names, b.Icon)
+		}
 	}
 	return names
 }
@@ -340,12 +388,14 @@ func (s *Resource[T]) prepare() error {
 			errs = append(errs, fmt.Errorf("larakit: action %q of %s needs a unique name and a function", a.Name(), s.name))
 		}
 		names[a.Name()] = true
+		errs = append(errs, looks("action", a.Name(), a.Info))
 	}
 	for _, a := range s.headers {
 		if !a.Valid() || names[a.Name()] {
 			errs = append(errs, fmt.Errorf("larakit: header action %q of %s needs a name that no other action has, and a function", a.Name(), s.name))
 		}
 		names[a.Name()] = true
+		errs = append(errs, looks("header action", a.Name(), a.Info))
 	}
 	clear(names)
 	for _, a := range s.bulkActions {
@@ -353,6 +403,13 @@ func (s *Resource[T]) prepare() error {
 			errs = append(errs, fmt.Errorf("larakit: bulk action %q of %s needs a unique name and a function", a.Name(), s.name))
 		}
 		names[a.Name()] = true
+		errs = append(errs, looks("bulk action", a.Name(), a.Info))
+	}
+	if s.table.View != nil {
+		errs = append(errs, s.table.View.check("view"))
+	}
+	if s.table.Edit != nil {
+		errs = append(errs, s.table.Edit.check("edit"))
 	}
 	clear(names)
 	for i := range s.filters {
