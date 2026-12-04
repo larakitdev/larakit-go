@@ -21,8 +21,9 @@ func (s *Resource[T]) AllowDelete(f func(ctx context.Context, m *T) bool) *Resou
 	return s
 }
 
-// remove deletes a record and its links.
+// remove deletes a record and its links, and its files once that is saved.
 func (s *Resource[T]) remove(ctx context.Context, m *T) error {
+	files := s.stored(m)
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		for _, f := range s.fields {
 			if f.linked == nil {
@@ -32,7 +33,11 @@ func (s *Resource[T]) remove(ctx context.Context, m *T) error {
 				return err
 			}
 		}
-		return model.Delete(ctx, m)
+		if err := model.Delete(ctx, m); err != nil {
+			return err
+		}
+		// Within a bulk delete, this waits until all of it is saved.
+		return db.AfterCommit(ctx, func(ctx context.Context) error { s.letGo(ctx, files, nil); return nil })
 	})
 }
 

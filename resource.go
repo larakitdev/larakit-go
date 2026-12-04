@@ -724,11 +724,16 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		if stale = now != had || after != before; err != nil || stale {
 			return err
 		}
+		files := s.stored(&m)
 		fill(&m)
 		if err := model.Save(ctx, &m); err != nil {
 			return err
 		}
-		return s.saveLinks(ctx, &m)
+		if err := s.saveLinks(ctx, &m); err != nil {
+			return err
+		}
+		// Files the record let go of are deleted once the change is saved.
+		return db.AfterCommit(ctx, func(ctx context.Context) error { s.letGo(ctx, files, &m); return nil })
 	})
 	if err != nil {
 		return web.Fail(err)

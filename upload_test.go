@@ -1,6 +1,7 @@
 package larakit_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -40,4 +41,14 @@ func TestUploads(t *testing.T) {
 	if made["id"] == nil {
 		t.Fatalf("create answered %v", made)
 	}
+
+	// A file the record lets go of is deleted once the change is saved, and the rest when the record goes.
+	post := fmt.Sprint(made["id"])
+	next := c.WithHeader("Accept", "application/json").Upload("/admin/api/posts/uploads/cover", nil, webtest.FakeImage("file", "b.png", 2, 2)).AssertCreated().JSON[map[string]any]()["value"].(string)
+	version := c.GetJSON("/admin/api/posts/" + post).AssertOK().JSON[map[string]any]()["version"].(string)
+	c.WithHeader("X-Larakit-Version", version).PutJSON("/admin/api/posts/"+post, map[string]any{"title": "Cover", "status": "draft", "cover": next}).AssertOK()
+	c.Disk("local").AssertMissing(path)
+	c.Disk("local").AssertExists(next)
+	c.PostJSON("/admin/api/posts/"+post+"/actions/delete", map[string]any{}).AssertOK()
+	c.Disk("local").AssertMissing(next)
 }

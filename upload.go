@@ -31,6 +31,7 @@ type FileSettings struct {
 	Image    bool     `json:"image,omitzero"`
 	disk     string
 	dir      string
+	keep     bool
 }
 
 // FileUpload uploads a file to a storage disk. The model keeps its path, or a list of
@@ -73,6 +74,44 @@ func (f Field) Image() Field {
 
 // MaxSize is the largest file in kilobytes. The default is 10240, 10 MB.
 func (f Field) MaxSize(kb int) Field { return f.files(func(s *FileSettings) { s.MaxSize = kb }) }
+
+// KeepFiles keeps a file on its disk when its record lets go of it or is deleted. By default
+// the panel deletes such a file once the change is saved, if it is in the field's folder.
+func (f Field) KeepFiles() Field { return f.files(func(s *FileSettings) { s.keep = true }) }
+
+// stored lists, for each file field, the files of a record that the panel may delete:
+// those in the folder where the field uploads.
+func (s *Resource[T]) stored(m *T) map[string][]string {
+	all := map[string][]string{}
+	for _, f := range s.fields {
+		if f.File == nil || f.File.keep {
+			continue
+		}
+		folder := cmp.Or(f.File.dir, s.name) + "/"
+		for _, p := range paths(f.value(m)) {
+			if strings.HasPrefix(p, folder) && !strings.Contains(p, "..") {
+				all[f.Key] = append(all[f.Key], p)
+			}
+		}
+	}
+	return all
+}
+
+// letGo deletes the files that a record had and no longer has. Without a record, it deletes
+// them all. A file that can't be deleted stays: the record is saved, so the request is not undone.
+func (s *Resource[T]) letGo(ctx context.Context, had map[string][]string, m *T) {
+	now := map[string][]string{}
+	if m != nil {
+		now = s.stored(m)
+	}
+	for _, f := range s.fields {
+		for _, p := range had[f.Key] {
+			if !slices.Contains(now[f.Key], p) {
+				_ = f.File.on(ctx).Delete(ctx, p)
+			}
+		}
+	}
+}
 
 func (s *FileSettings) on(ctx context.Context) *storage.Disk {
 	if s.disk == "" {
