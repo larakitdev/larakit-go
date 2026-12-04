@@ -1,13 +1,6 @@
-// Deprecated: Larakit for Go moved to github.com/larakitdev/larakit-go.
-module github.com/larakitdev/larakit/go
+module github.com/larakitdev/larakit-go
 
 go 1.27.3
-
-// Larakit for Go is now github.com/larakitdev/larakit-go.
-retract (
-	v0.1.0-beta.2 // Only marks the move.
-	v0.1.0-beta.1 // Moved to github.com/larakitdev/larakit-go.
-)
 
 require go.laravel.com v0.2.0
 

@@ -6,7 +6,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/laraveltest"
 
-	models "github.com/larakitdev/larakit/go/internal/testapp/app"
+	models "github.com/larakitdev/larakit-go/internal/testapp/app"
 )
 
 // The panel of the README passes every check and starts. Keep it the same as the README.

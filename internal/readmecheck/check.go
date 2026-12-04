@@ -4,13 +4,13 @@ package admin
 import (
 	"context"
 
-	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/action"
+	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/action"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	models "github.com/larakitdev/larakit/go/internal/testapp/app"
+	models "github.com/larakitdev/larakit-go/internal/testapp/app"
 )
 
 func Panel() *larakit.Panel {

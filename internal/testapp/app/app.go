@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/action"
-	"github.com/larakitdev/larakit/go/internal/testapp/stars"
+	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/action"
+	"github.com/larakitdev/larakit-go/internal/testapp/stars"
 	laravel "go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"

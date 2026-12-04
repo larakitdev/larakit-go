@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	larakit "github.com/larakitdev/larakit/go"
+	larakit "github.com/larakitdev/larakit-go"
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
 	"go.laravel.com/model"

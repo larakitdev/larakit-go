@@ -6,7 +6,7 @@ import (
 	"embed"
 	"io/fs"
 
-	larakit "github.com/larakitdev/larakit/go"
+	larakit "github.com/larakitdev/larakit-go"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )

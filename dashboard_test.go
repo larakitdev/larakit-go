@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/internal/testapp/app"
+	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
 	"go.laravel.com/model"

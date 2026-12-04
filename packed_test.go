@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	larakit "github.com/larakitdev/larakit/go"
+	larakit "github.com/larakitdev/larakit-go"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"

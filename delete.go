@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/larakitdev/larakit/go/action"
+	"github.com/larakitdev/larakit-go/action"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )

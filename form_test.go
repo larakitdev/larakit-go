@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/action"
-	"github.com/larakitdev/larakit/go/internal/testapp/app"
+	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/action"
+	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
 	"go.laravel.com/web"
 )

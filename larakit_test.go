@@ -3,7 +3,9 @@ package larakit_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"regexp"
@@ -12,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	larakit "github.com/larakitdev/larakit/go"
-	"github.com/larakitdev/larakit/go/internal/testapp/app"
+	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -66,7 +68,7 @@ func dig(v any, path string) any {
 }
 
 func TestConformance(t *testing.T) {
-	raw, err := os.ReadFile("../protocol/conformance/cases.json")
+	raw, err := protocolFile(t, "../protocol/conformance/cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +219,7 @@ func TestThemeIsChecked(t *testing.T) {
 }
 
 func TestThemeNamesMatchTheProtocol(t *testing.T) {
-	raw, err := os.ReadFile("../protocol/theme.json")
+	raw, err := protocolFile(t, "../protocol/theme.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,4 +293,14 @@ func TestGlobalSearchNeedsASearchableColumn(t *testing.T) {
 	if err := p.Register(nil); err == nil || !strings.Contains(err.Error(), "needs a searchable column") {
 		t.Errorf("got %v", err)
 	}
+}
+
+// protocolFile reads a file of the shared protocol, which only the Larakit repository has: the
+// read-only larakit-go copy skips the tests that need it.
+func protocolFile(t *testing.T, path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("the protocol files are in the Larakit repository")
+	}
+	return raw, err
 }
