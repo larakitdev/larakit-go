@@ -121,7 +121,10 @@ func (p *Plugin) prepare() error {
 	pages := map[string]bool{}
 	for _, page := range p.Pages {
 		if page == nil || page.load == nil {
-			return fail("a page is nil or has no function to load it")
+			return fail("a page is nil or has no Load")
+		}
+		if len(page.widgets) > 0 || len(page.actions) > 0 {
+			return fail("the page %s has widgets or actions, which are for a page of the panel", page.name)
 		}
 		if !slices.Contains(m.Pages, page.name) {
 			return fail("larakit.json does not list the page %q", page.name)

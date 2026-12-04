@@ -63,6 +63,8 @@ type Panel struct {
 	Screens []Screen
 	// Dashboard is the first page. Without widgets, the first screen is.
 	Dashboard []*Widget
+	// Pages are pages of their own in the menu, after the screens: a heading, buttons and widgets.
+	Pages []*Page
 	// Dates puts a date filter on the dashboard, which starts with this many last days.
 	// Widgets read the choice with [Dates]. 0 is no filter.
 	Dates int
@@ -145,6 +147,15 @@ func (p *Panel) Check() error {
 		}
 		seen[s.key()] = true
 		if err := errors.Join(s.prepare(), s.check(types)); err != nil {
+			return err
+		}
+	}
+	for _, page := range p.Pages {
+		if page == nil || !validName.MatchString(page.name) || seen[page.name] {
+			return errors.New("larakit: a page needs a name of lowercase letters, digits and dashes that no screen or page has")
+		}
+		seen[page.name] = true
+		if err := page.prepare(types); err != nil {
 			return err
 		}
 	}
@@ -246,6 +257,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			for _, s := range p.screens {
 				s.routes(route, p.Path)
 			}
+			for _, page := range p.Pages {
+				page.routes(route, p.Path)
+			}
 			for _, plugin := range p.Plugins {
 				if len(plugin.Pages) > 0 {
 					route.Get(p.Path+"/api/plugins/"+plugin.manifest.ID+"/pages/{page}", plugin.page)
@@ -313,6 +327,11 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	}
 	plugins := make([]map[string]any, 0, len(p.Plugins))
 	pages := []map[string]any{}
+	for _, page := range p.Pages {
+		if page.allowed(r) {
+			pages = append(pages, page.define(r))
+		}
+	}
 	for _, plugin := range p.Plugins {
 		m := plugin.manifest
 		for _, page := range plugin.Pages {

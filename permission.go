@@ -35,6 +35,9 @@ func (p *Panel) bindGate() {
 		s.bind(g)
 		p.permissions = append(p.permissions, s.permissions()...)
 	}
+	for _, page := range p.Pages {
+		p.permissions = append(p.permissions, page.bind(g)...)
+	}
 	for _, plugin := range p.Plugins {
 		for _, page := range plugin.Pages {
 			page.gate, page.permission = g, "page."+plugin.manifest.ID+"/"+page.name

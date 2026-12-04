@@ -82,14 +82,29 @@ func TestPluginsAreChecked(t *testing.T) {
 		"page name":       {Plugins: []*larakit.Plugin{changed(t, "pages", []string{"ratings", "a/b"})}},
 		"page twice":      {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = append(p.Pages, p.Pages[0]) })}},
 		"page nil":        {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = append(p.Pages, nil) })}},
-		"page no load":    {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x", nil)} })}},
-		"page no label":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "", nothing)} })}},
-		"nav":             {Layout: larakit.Layout{Nav: "bottom"}},
-		"width":           {Layout: larakit.Layout{Width: "10px"}},
-		"form":            {Layout: larakit.Layout{Form: "modal"}},
-		"groups":          {Layout: larakit.Layout{Groups: "folded"}},
-		"no plugin":       {Screens: []larakit.Screen{app.Posts()}},
-		"other preset":    {Theme: larakit.Theme{Preset: "stars/night"}},
+		"plugin page widgets": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
+			p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Widgets(larakit.BarChart("a", "", points))}
+		})}},
+		"panel page loads":    {Pages: []*larakit.Page{larakit.NewPage("a", "A").Load(nothing)}},
+		"panel page label":    {Pages: []*larakit.Page{larakit.NewPage("a", "")}},
+		"panel page name":     {Pages: []*larakit.Page{larakit.NewPage("A b", "A")}},
+		"panel page taken":    {Screens: []larakit.Screen{larakit.For[app.Post]("posts", "")}, Pages: []*larakit.Page{larakit.NewPage("posts", "A")}},
+		"panel page reserved": {Pages: []*larakit.Page{larakit.NewPage("dashboard", "A")}},
+		"panel page icon":     {Pages: []*larakit.Page{larakit.NewPage("a", "A").Icon("nope")}},
+		"panel page widgets":  {Pages: []*larakit.Page{larakit.NewPage("a", "A").Widgets(larakit.BarChart("b", "", points), larakit.BarChart("b", "", points))}},
+		"panel page actions": {Pages: []*larakit.Page{larakit.NewPage("a", "A").Actions(
+			larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "", nil }),
+			larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "", nil }))}},
+		"panel page action color": {Pages: []*larakit.Page{larakit.NewPage("a", "A").Actions(
+			larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "", nil }).Color("pink"))}},
+		"page no load":  {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x")} })}},
+		"page no label": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "").Load(nothing)} })}},
+		"nav":           {Layout: larakit.Layout{Nav: "bottom"}},
+		"width":         {Layout: larakit.Layout{Width: "10px"}},
+		"form":          {Layout: larakit.Layout{Form: "modal"}},
+		"groups":        {Layout: larakit.Layout{Groups: "folded"}},
+		"no plugin":     {Screens: []larakit.Screen{app.Posts()}},
+		"other preset":  {Theme: larakit.Theme{Preset: "stars/night"}},
 		"unknown widget": {Plugins: []*larakit.Plugin{star()}, Dashboard: []*larakit.Widget{larakit.CustomWidget("stars/stars", "a", "",
 			func(context.Context) (map[string]any, error) { return nil, nil })}},
 		"unknown field": {Plugins: []*larakit.Plugin{changed(t, "fields", []string{})}, Screens: []larakit.Screen{app.Posts()}},
@@ -137,12 +152,20 @@ func nothing(context.Context) (map[string]any, error) { return nil, nil }
 func TestPagesAreGuarded(t *testing.T) {
 	open := true
 	c := client(t, func(o *laravel.Options) {
-		p := o.Packages[0].(*larakit.Panel).Plugins[0]
-		p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x", nothing).Allow(func(context.Context) bool { return open })}
+		panel := o.Packages[0].(*larakit.Panel)
+		allow := func(context.Context) bool { return open }
+		panel.Plugins[0].Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Allow(allow)}
+		panel.Pages = []*larakit.Page{larakit.NewPage("closed", "Closed").Allow(allow).
+			Widgets(larakit.BarChart("a", "", points)).
+			Actions(larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "done", nil }))}
 	})
 	c.GetJSON("/admin/api/plugins/stars/pages/ratings").AssertOK()
+	c.GetJSON("/admin/api/closed/widgets/a").AssertOK()
+	c.PostJSON("/admin/api/closed/actions/b", map[string]any{}).AssertOK()
 	open = false
 	c.GetJSON("/admin/api/plugins/stars/pages/ratings").AssertStatus(403)
+	c.GetJSON("/admin/api/closed/widgets/a").AssertStatus(403)
+	c.PostJSON("/admin/api/closed/actions/b", map[string]any{}).AssertStatus(403)
 	if got := dig(c.GetJSON("/admin/api/panel").JSON[any](), "pages.0"); got != nil {
 		t.Errorf("a hidden page is listed: %v", got)
 	}

@@ -290,6 +290,27 @@ func perDay(ctx context.Context, dates larakit.DateRange) ([]float64, error) {
 	return values, err
 }
 
+// reports is a page of the panel with a widget and buttons, and one of each that nobody sees.
+func reports() *larakit.Page {
+	never := func(context.Context) bool { return false }
+	return larakit.NewPage("reports", "Reports").Icon("chart").Group("Content").
+		Description("How the blog is doing.").
+		Widgets(
+			larakit.Stats("totals", "Totals", func(ctx context.Context) ([]larakit.Stat, error) {
+				all, err := model.Query[Post]().Count(ctx)
+				return []larakit.Stat{{Label: "Posts", Value: all}}, err
+			}),
+			larakit.Stats("secret", "Secret", func(context.Context) ([]larakit.Stat, error) { return nil, nil }).Allow(never),
+		).
+		Actions(
+			larakit.HeaderAsk("export", "Export", func(_ context.Context, in NoteInput) (string, error) {
+				return "Exported " + in.Text + ".", nil
+			}, larakit.TextInput("text", "File name").Required()).Icon("download"),
+			larakit.HeaderAction("hidden", "Hidden", func(context.Context) (string, error) { return "", nil }).
+				Authorize(func(context.Context, *larakit.None) bool { return false }),
+		)
+}
+
 func dashboard() []*larakit.Widget {
 	count := func(ctx context.Context, status string) (int, error) {
 		return model.Query[Post]().Where("status", "=", status).Count(ctx)
@@ -492,6 +513,7 @@ func Options() laravel.Options {
 			Plugins:   []*larakit.Plugin{stars.Plugin(average)},
 			Screens:   []larakit.Screen{Posts(), Topics()},
 			Dashboard: dashboard(),
+			Pages:     []*larakit.Page{reports()},
 			Dates:     7,
 			User: func(*web.Request) *larakit.Visitor {
 				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}

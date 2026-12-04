@@ -112,6 +112,7 @@ func TestCanOpensOnePermission(t *testing.T) {
 var demoPermissions = []string{
 	"posts.view", "posts.create", "posts.update", "posts.action.note", "posts.action.delete", "posts.action.hello", "posts.bulk.publish",
 	"topics.view",
+	"page.reports", "page.reports.action.export", "page.reports.action.hidden",
 	"page.stars/ratings",
 	"widget.overview", "widget.by-status", "widget.per-day", "widget.trend", "widget.by-author", "widget.latest", "widget.secret", "widget.stars-average",
 	"notifications",
