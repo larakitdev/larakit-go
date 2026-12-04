@@ -87,7 +87,8 @@ There are also `BarChart`, `LineChart`, `ColumnChart`, `DoughnutChart` and serie
 ## More
 
 The [Larakit repository](https://github.com/larakitdev/larakit) has the full tour: themes and layouts,
-permissions and roles, plugins, large tables and the demo shop. Build with Go 1.27.4 or later, which fixes a
+permissions and roles, plugins and large tables. [larakitdev/demo](https://github.com/larakitdev/demo) is a full
+demo shop. Build with Go 1.27.4 or later, which fixes a
 crash in `net/http` (GO-2026-6859).
 
 MIT license. Laravel is a trademark of Laravel Holdings Inc. Larakit is an independent project.
