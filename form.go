@@ -21,7 +21,7 @@ const (
 	Edit   = "edit"
 )
 
-var fieldTypes = []string{"text", "textarea", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden"}
+var fieldTypes = []string{"text", "textarea", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden", "file"}
 
 // Condition is evaluated in the browser. Without values it asks whether the field has any.
 type Condition struct {
@@ -85,6 +85,7 @@ type Field struct {
 	DisabledIn []string       `json:"disabledOn,omitempty"`
 	Settings   map[string]any `json:"props,omitempty"`
 	Look       FieldLook      `json:"look,omitzero"`
+	File       *FileSettings  `json:"file,omitempty"`
 	see        func(ctx context.Context) bool
 	change     func(ctx context.Context) bool
 	from       *choices

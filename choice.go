@@ -320,10 +320,22 @@ func (f Field) Choices(c ...Choice) Field { f.Options = c; return f }
 func (f Field) Searchable() Field { f.Choosing.Searchable = true; return f }
 
 // Multiple lets users choose several options. The value is a list.
-func (f Field) Multiple() Field { f.Choosing.Multiple = true; return f }
+func (f Field) Multiple() Field {
+	if f.File != nil {
+		return f.files(func(s *FileSettings) { s.Multiple = true })
+	}
+	f.Choosing.Multiple = true
+	return f
+}
 
 // MaxItems limits how many options users can choose. The form's Rules must still check it.
-func (f Field) MaxItems(n int) Field { f.Choosing.MaxItems = n; return f }
+func (f Field) MaxItems(n int) Field {
+	if f.File != nil {
+		return f.files(func(s *FileSettings) { s.MaxFiles = n })
+	}
+	f.Choosing.MaxItems = n
+	return f
+}
 
 // Clearable lets users choose nothing again.
 func (f Field) Clearable() Field { f.Choosing.Clearable = true; return f }

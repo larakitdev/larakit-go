@@ -50,6 +50,7 @@ type Post struct {
 	RemindAt   *time.Time
 	Code       string
 	Internal   string
+	Cover      string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 
@@ -109,6 +110,7 @@ type PostInput struct {
 	Code       string     `json:"code"`
 	Internal   string     `json:"internal"`
 	Pass       string     `json:"pass"`
+	Cover      string     `json:"cover"`
 }
 
 func (f *PostInput) Rules() validation.Rules {
@@ -125,6 +127,7 @@ func (f *PostInput) Rules() validation.Rules {
 		rule.Field(&f.Layout, rule.In("narrow", "wide")),
 		rule.Field(&f.Code, rule.Max(20)),
 		rule.Field(&f.Internal, rule.Max(20)),
+		rule.Field(&f.Cover, rule.Max(255)),
 		rule.Field(&f.Pass, rule.Min(8)),
 		rule.Field(&f.Rating, rule.In("0", "1", "2", "3", "4", "5")),
 	)
@@ -142,7 +145,7 @@ func fill(in PostInput, p *Post) {
 	p.Featured, p.Priority, p.PublishOn, p.RemindAt = in.Featured, in.Priority, in.PublishOn, in.RemindAt
 	p.Visibility = cmp.Or(in.Visibility, p.Visibility, "everyone")
 	p.Layout = cmp.Or(in.Layout, p.Layout, "narrow")
-	p.Code, p.Internal = in.Code, in.Internal
+	p.Code, p.Internal, p.Cover = in.Code, in.Internal, in.Cover
 	if in.Rating != "" {
 		p.Rating = in.Rating
 	}
@@ -163,6 +166,7 @@ func Posts() *larakit.Resource[Post] {
 			larakit.Text("created_at", "Created").DateTime().NoWrap().Hidden(),
 			larakit.Text("category", "Category").Placeholder("None").Description("note").Hidden(),
 			larakit.Text("internal", "Internal").Hidden(),
+			larakit.Image("cover", "Cover").Toggleable(),
 		).
 		Viewable().
 		Form(fill, larakit.Tabs(larakit.Tab("Post",
@@ -186,6 +190,7 @@ func Posts() *larakit.Resource[Post] {
 				Creating(addTopic, larakit.TextInput("name", "Name")),
 			larakit.Textarea("note", "Publishing note").VisibleWhen("status", "published"),
 			larakit.CustomField("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}),
+			larakit.FileUpload("cover", "Cover").Image().MaxSize(2048),
 		), larakit.Tab("Publishing",
 			larakit.Section("Publishing",
 				larakit.Toggle("featured", "Featured").OnColor("success").Helper("Shown first on the home page."),
@@ -450,6 +455,9 @@ var Migrations = []db.Migration{
 			t.String("code").Default("")
 			t.String("internal").Default("kept")
 		})
+	}},
+	{Name: "2026_12_04_000008_add_covers", Run: func(ctx context.Context) error {
+		return schema.Alter(ctx, "posts", func(t *schema.Blueprint) { t.String("cover").Default("") })
 	}},
 }
 

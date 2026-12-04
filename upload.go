@@ -1,0 +1,231 @@
+package larakit
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	pathpkg "path"
+	"slices"
+	"strings"
+
+	"go.laravel.com/storage"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+// uploadsKey is where the session keeps the paths that this visitor uploaded, so that a form
+// can only point at those or at files the record already has.
+const (
+	uploadsKey  = "larakit.uploads"
+	keptUploads = 50
+)
+
+// FileSettings is how a file field works. The UI reads it as `file`.
+type FileSettings struct {
+	Accept   []string `json:"accept,omitempty"`
+	MaxSize  int      `json:"maxSize"` // in kilobytes
+	Multiple bool     `json:"multiple,omitzero"`
+	MaxFiles int      `json:"maxFiles,omitzero"`
+	Image    bool     `json:"image,omitzero"`
+	disk     string
+	dir      string
+}
+
+// FileUpload uploads a file to a storage disk. The model keeps its path, or a list of
+// paths with [Field.Multiple]. Files are stored under random names in the screen's name,
+// or in [Field.Directory], on the default disk or [Field.Disk].
+func FileUpload(key, label string) Field {
+	return Field{Key: key, Label: label, Type: "file", File: &FileSettings{MaxSize: 10240}}
+}
+
+func (f Field) files(change func(s *FileSettings)) Field {
+	if f.File == nil {
+		panic(fmt.Sprintf("larakit: field %s is not a FileUpload", f.Key))
+	}
+	s := *f.File
+	s.Accept = slices.Clone(s.Accept)
+	change(&s)
+	f.File = &s
+	return f
+}
+
+// Directory is where the files go, such as "avatars".
+func (f Field) Directory(dir string) Field {
+	return f.files(func(s *FileSettings) { s.dir = strings.Trim(dir, "/") })
+}
+
+// Disk is the storage disk of the files, such as "public". The default disk is the default.
+func (f Field) Disk(name string) Field { return f.files(func(s *FileSettings) { s.disk = name }) }
+
+// Accept limits the files to kinds, detected from their contents: "pdf", "application/pdf" or "image/*".
+func (f Field) Accept(kinds ...string) Field {
+	return f.files(func(s *FileSettings) { s.Accept = append(s.Accept, kinds...) })
+}
+
+// Image accepts JPEG, PNG, GIF and WebP pictures, and shows them.
+func (f Field) Image() Field {
+	return f.files(func(s *FileSettings) {
+		s.Image, s.Accept = true, []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+	})
+}
+
+// MaxSize is the largest file in kilobytes. The default is 10240, 10 MB.
+func (f Field) MaxSize(kb int) Field { return f.files(func(s *FileSettings) { s.MaxSize = kb }) }
+
+func (s *FileSettings) on(ctx context.Context) *storage.Disk {
+	if s.disk == "" {
+		return storage.From(ctx)
+	}
+	return storage.Use(s.disk)
+}
+
+// paths reads the value of a file field as a list.
+func paths(v any) []string {
+	switch v := v.(type) {
+	case string:
+		if v != "" {
+			return []string{v}
+		}
+	case []string:
+		return v
+	case []any:
+		list := make([]string, 0, len(v))
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				list = append(list, s)
+			}
+		}
+		return list
+	}
+	return nil
+}
+
+func uploaded(r *web.Request) []string {
+	if !r.HasSession() {
+		return nil
+	}
+	return paths(r.Session().Get(uploadsKey))
+}
+
+// checkFiles refuses a form that points at a file that this visitor did not upload and the
+// record does not have, so nobody can attach somebody else's file by its path.
+func (s *Resource[T]) checkFiles(r *web.Request, m *T) *web.Response {
+	var sent map[string]json.RawMessage
+	for _, f := range s.fields {
+		if f.File == nil {
+			continue
+		}
+		if sent == nil {
+			if !r.IsJSON() {
+				return web.Fail(web.Errorf(415, "The form must be sent as JSON."))
+			}
+			body, err := r.JSON[map[string]json.RawMessage]()
+			if err != nil {
+				return web.Fail(err)
+			}
+			sent = body
+		}
+		var v any
+		if raw, ok := sent[f.Key]; ok && json.Unmarshal(raw, &v) != nil {
+			return web.Invalid(f.Key, "This is not a file.")
+		}
+		var had []string
+		if m != nil {
+			had = paths(f.value(m))
+		}
+		mine := uploaded(r)
+		list := paths(v)
+		if !f.File.Multiple && len(list) > 1 || f.File.MaxFiles > 0 && len(list) > f.File.MaxFiles {
+			return web.Invalid(f.Key, "These are too many files.")
+		}
+		for _, p := range list {
+			if !slices.Contains(had, p) && !slices.Contains(mine, p) {
+				return web.Invalid(f.Key, "Upload the file again.")
+			}
+		}
+	}
+	return nil
+}
+
+type uploadInput struct {
+	File *web.Upload `json:"file"`
+}
+
+func (u *uploadInput) Rules() validation.Rules {
+	return validation.For(u, rule.Field(&u.File, rule.Required, rule.File))
+}
+
+func (s *Resource[T]) fileField(ctx context.Context, name string) (Field, bool) {
+	for _, f := range s.fields {
+		if f.Key == name && f.File != nil {
+			return f, f.seen(ctx, Create) && f.open(ctx, Create) || f.seen(ctx, Edit) && f.open(ctx, Edit)
+		}
+	}
+	return Field{}, false
+}
+
+// upload stores a file for a form that is not saved yet.
+func (s *Resource[T]) upload(r *web.Request) *web.Response {
+	f, ok := s.fileField(r, r.PathValue("field"))
+	if !ok {
+		return web.Abort(404)
+	}
+	if !s.canCreate(r) && !(s.read != nil && s.gate.allows(r, s.name+".update")) {
+		return web.Abort(403)
+	}
+	in, err := r.Validate[uploadInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	u, set := in.File, f.File
+	if int64(set.MaxSize)*1024 < u.Size {
+		return web.Invalid("file", fmt.Sprintf("The file may be at most %d KB.", set.MaxSize))
+	}
+	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) {
+		return web.Invalid("file", "This kind of file is not accepted.")
+	}
+	stored, err := u.Store(r, set.on(r), cmp.Or(set.dir, s.name))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if r.HasSession() {
+		list := append(uploaded(r), stored)
+		r.Session().Put(uploadsKey, list[max(0, len(list)-keptUploads):])
+	}
+	return web.Created(map[string]any{"value": stored, "name": u.Name, "size": u.Size})
+}
+
+func accepts(kinds []string, detected, extension string) bool {
+	return slices.ContainsFunc(kinds, func(want string) bool {
+		if family, ok := strings.CutSuffix(want, "/*"); ok {
+			return strings.HasPrefix(detected, family+"/")
+		}
+		if strings.Contains(want, "/") {
+			return strings.EqualFold(want, detected)
+		}
+		want = strings.ToLower(strings.TrimPrefix(want, "."))
+		return want == extension || want == "jpeg" && extension == "jpg" || want == "jpg" && extension == "jpeg"
+	})
+}
+
+// file sends a stored file to those who see the screen. Only pictures are shown in the
+// browser; everything else is downloaded, so an uploaded page can't run on the panel's site.
+func (s *Resource[T]) file(r *web.Request) *web.Response {
+	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == r.PathValue("field") && f.File != nil })
+	if i < 0 {
+		return web.Abort(404)
+	}
+	f, p := s.fields[i], r.URL.Query().Get("path")
+	dir := cmp.Or(f.File.dir, s.name)
+	if p == "" || pathpkg.Clean(p) != p || !strings.HasPrefix(p, dir+"/") || strings.Contains(p, "..") {
+		return web.Abort(404)
+	}
+	disk := f.File.on(r)
+	switch strings.ToLower(pathpkg.Ext(p)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return web.DiskFile(disk, p).WithHeader("Cache-Control", "private, max-age=3600")
+	}
+	return web.DiskDownload(disk, p, "")
+}

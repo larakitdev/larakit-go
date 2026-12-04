@@ -504,6 +504,9 @@ func (s *Resource[T]) store(r *web.Request) *web.Response {
 		return web.Abort(403)
 	}
 	var m T
+	if bad := s.checkFiles(r, nil); bad != nil {
+		return bad
+	}
 	fields := s.guarded(r, Create)
 	own, err := guard(r, fields, starts(fields))
 	if err != nil {
@@ -536,6 +539,9 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 	had := r.Header.Get("X-Larakit-Version")
 	if had == "" {
 		return web.Abort(428)
+	}
+	if bad := s.checkFiles(r, &m); bad != nil {
+		return bad
 	}
 	fields := s.guarded(r, Edit)
 	if len(fields) > 0 {
@@ -651,6 +657,8 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Get(base+"/filters/{filter}", seen(s.filterChoices))
 	route.Post(base+"/bulk/{action}", seen(s.bulk))
 	route.Post(base+"/actions/{action}", seen(s.headerAct))
+	route.Post(base+"/uploads/{field}", seen(s.upload))
+	route.Get(base+"/files/{field}", seen(s.file))
 	route.Get(base+"/options/{field}", seen(s.choose))
 	route.Post(base+"/options/{field}", seen(s.addChoice))
 	route.Get(base+"/{id}", seen(s.show))

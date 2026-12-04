@@ -53,8 +53,8 @@ func checkAsk(name string, form any, types map[string]bool) error {
 	var errs []error
 	for _, f := range fields {
 		errs = append(errs, checkType(types, fieldTypes, "field", f.Type), f.checkChoices())
-		if f.Choosing.Remote || f.Choosing.New != nil || f.Type == "hidden" {
-			errs = append(errs, fmt.Errorf("larakit: action %s: a field of an action's form can't be remote, create options or be hidden", name))
+		if f.Choosing.Remote || f.Choosing.New != nil || f.Type == "hidden" || f.Type == "file" {
+			errs = append(errs, fmt.Errorf("larakit: action %s: a field of an action's form can't be remote, create options, be hidden or upload files", name))
 		}
 	}
 	return errors.Join(errs...)
