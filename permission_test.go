@@ -47,8 +47,8 @@ func TestEveryAddressAsksCan(t *testing.T) {
 	checked := 0
 	for _, r := range routes {
 		switch {
-		case r.URI == "/admin", r.URI == "/admin/api/panel", r.URI == "/admin/api/search":
-			continue // the page itself, the definition and the search, which are checked below
+		case r.URI == "/admin", r.URI == "/admin/api/panel", r.URI == "/admin/api/search", r.URI == "/admin/api/badges":
+			continue // the page itself, the definition, the search and the badges, which are checked below
 		case strings.HasPrefix(r.URI, "/admin/api/plugins/") && !strings.Contains(r.URI, "/pages/"):
 			continue // a plugin's own requests check for themselves
 		}
@@ -84,6 +84,12 @@ func TestEveryAddressAsksCan(t *testing.T) {
 	c.GetJSON("/admin/api/search?q=post").AssertOK().AssertJSONPath("groups", []any{})
 	if !asked["posts.view"] {
 		t.Errorf("the search did not ask Can: %v", asked)
+	}
+	// The menu has no number of a screen the visitor may not see.
+	clear(asked)
+	c.GetJSON("/admin/api/badges").AssertOK().AssertJSONPath("badges", map[string]any{})
+	if !asked["posts.view"] {
+		t.Errorf("the badges did not ask Can: %v", asked)
 	}
 	c.GetJSON("/admin/api/panel").AssertOK()
 	if !asked["posts.view"] || !asked["widget.overview"] {

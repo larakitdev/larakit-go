@@ -158,6 +158,9 @@ func fill(in PostInput, p *Post) {
 
 func Posts() *larakit.Resource[Post] {
 	return larakit.For[Post]("posts", "Posts").Icon("file").Group("Content").
+		NavigationBadge(func(ctx context.Context) (int, error) {
+			return model.Query[Post]().Where("status", "=", "draft").Count(ctx)
+		}).
 		Columns(
 			larakit.Text("title", "Title").Sortable().Searchable(),
 			larakit.Text("user.name", "Author").Sortable().Searchable(),

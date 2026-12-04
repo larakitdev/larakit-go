@@ -92,6 +92,7 @@ type Resource[T any] struct {
 	items       []Item
 	formColumns int
 	formWidth   string
+	count       func(ctx context.Context) (int, error)
 }
 
 // tableLook is how the table looks.
@@ -186,6 +187,20 @@ func (s *Resource[T]) Striped() *Resource[T] { s.table.Striped = true; return s 
 
 // Icon is the screen's picture in the menu.
 func (s *Resource[T]) Icon(name string) *Resource[T] { s.icon = name; return s }
+
+// NavigationBadge shows a number next to the screen in the menu, such as the posts that wait for
+// review. The menu reads it when the panel opens and again on every new page. A 0 shows nothing.
+func (s *Resource[T]) NavigationBadge(count func(ctx context.Context) (int, error)) *Resource[T] {
+	s.count = count
+	return s
+}
+
+func (s *Resource[T]) badge(ctx context.Context) (int, error) {
+	if s.count == nil || !s.visible(ctx) {
+		return 0, nil
+	}
+	return s.count(ctx)
+}
 
 // Group puts the screen below a heading in the menu.
 func (s *Resource[T]) Group(heading string) *Resource[T] { s.group = heading; return s }
@@ -488,6 +503,9 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	}
 	if s.global {
 		out["globalSearch"] = true
+	}
+	if s.count != nil {
+		out["badge"] = true
 	}
 	return out
 }

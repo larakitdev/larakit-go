@@ -40,6 +40,8 @@ type Screen interface {
 	routes(route *routing.Router, prefix string)
 	// lookup finds a few records for the panel's search. It is nil when the screen is not searched.
 	lookup(r *web.Request, text string) (map[string]any, error)
+	// badge is the number next to the screen in the menu. It is 0 without one.
+	badge(ctx context.Context) (int, error)
 }
 
 // DefaultCSP is the policy of the panel's page: only its own scripts, and nothing may frame it.
@@ -249,6 +251,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Get(p.Path, p.shell)
 			route.Get(p.Path+"/api/panel", p.define)
 			route.Get(p.Path+"/api/search", p.search)
+			route.Get(p.Path+"/api/badges", p.badges)
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
 			if n := p.Notifications; n != nil {
 				route.Get(p.Path+"/api/notifications", n.index)
@@ -293,6 +296,21 @@ func (p *Panel) search(r *web.Request) *web.Response {
 		}
 	}
 	return web.JSON(map[string]any{"groups": groups})
+}
+
+// badges are the numbers next to the screens in the menu. A screen without a number is left out.
+func (p *Panel) badges(r *web.Request) *web.Response {
+	out := map[string]int{}
+	for _, s := range p.screens {
+		n, err := s.badge(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if n != 0 {
+			out[s.key()] = n
+		}
+	}
+	return web.JSON(map[string]any{"badges": out})
 }
 
 // asset is the path of a file, with an id that changes when the file does. The host
