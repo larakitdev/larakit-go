@@ -101,8 +101,8 @@ func SelectFrom[T any](key, label, column string, query func(ctx context.Context
 	f := SelectSearch(key, label, func(ctx context.Context, text string) ([]Choice, error) {
 		q := start(ctx)
 		if text != "" {
-			quote := db.From(ctx).Dialect().Quote
-			q = q.WhereGroup(func(g *model.Builder[T]) *model.Builder[T] { return search(g, at, quote, like(text)) })
+			dialect := db.From(ctx).Dialect()
+			q = q.WhereGroup(func(g *model.Builder[T]) *model.Builder[T] { return search(g, at, dialect, like(text)) })
 		}
 		items, err := order(q, at, false).OrderBy(columnName(id)).Limit(choicesShown + 1).Get(ctx)
 		return list(items), err

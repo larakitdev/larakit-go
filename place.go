@@ -101,38 +101,52 @@ func (p place) related() (*db.Query, string) {
 	return q.Select(last + "." + p.column), last + "." + p.column
 }
 
-// fold returns a condition that ignores case. SQLite, and PostgreSQL in some locales, lower only
-// English letters, so the Turkish ones are replaced by hand. The four kinds of i become one,
-// because which of them belong together depends on the language. The last pair drops the
-// combining dot that some systems leave behind when they lower İ.
+// fold returns a condition that ignores case, and the values to bind. SQLite, and PostgreSQL in
+// some locales, lower only English letters, so the Turkish ones are replaced by hand. The four
+// kinds of i become one, because which of them belong together depends on the language. The last
+// pair drops the combining dot that some systems leave behind when they lower İ.
 //
-// Only letters that occur in the pattern matter, so the others cost nothing. It also returns the
-// pattern to bind.
-func fold(sql, pattern string) (string, string) {
+// Only letters that occur in the pattern matter, so the others cost nothing.
+//
+// A column inside replace(...) can't use an index. So on PostgreSQL the condition starts with an
+// ilike on the column itself, which a pg_trgm index answers. The letters that fold are wildcards
+// there, so it lets through a few rows too many, and the folded comparison keeps the right ones.
+func fold(dialect db.Dialect, column, pattern string) (string, []any) {
 	for _, pair := range folds {
 		pattern = strings.ReplaceAll(pattern, pair[0], pair[1])
 	}
+	sql, rough := column, pattern
 	for _, pair := range folds {
 		// The combining dot follows an i.
-		if strings.Contains(pattern, cmp.Or(pair[1], "i")) {
+		letter := cmp.Or(pair[1], "i")
+		if strings.Contains(pattern, letter) {
 			sql = "replace(" + sql + ", '" + pair[0] + "', '" + pair[1] + "')"
+			rough = strings.ReplaceAll(rough, letter, "%")
 		}
 	}
-	return "lower(" + sql + ") like lower(?) escape '!'", pattern
+	exact := "lower(" + sql + ") like lower(?) escape '!'"
+	switch {
+	case dialect != db.Postgres:
+		return exact, []any{pattern}
+	case sql == column:
+		return column + " ilike ? escape '!'", []any{pattern}
+	default:
+		return column + " ilike ? escape '!' and " + exact, []any{rough, pattern}
+	}
 }
 
 var folds = [][2]string{
 	{"I", "i"}, {"İ", "i"}, {"ı", "i"}, {"Ç", "ç"}, {"Ğ", "ğ"}, {"Ö", "ö"}, {"Ş", "ş"}, {"Ü", "ü"}, {"\u0307", ""},
 }
 
-func search[T any](b *model.Builder[T], p place, quote func(string) string, pattern string) *model.Builder[T] {
+func search[T any](b *model.Builder[T], p place, dialect db.Dialect, pattern string) *model.Builder[T] {
 	if len(p.hops) == 0 {
-		sql, pattern := fold(quote(p.table+"."+p.column), pattern)
-		return b.OrWhereRaw(sql, pattern)
+		sql, values := fold(dialect, dialect.Quote(p.table+"."+p.column), pattern)
+		return b.OrWhereRaw(sql, values...)
 	}
 	q, column := p.related()
-	sql, pattern := fold(quote(column), pattern)
-	q = q.WhereRaw(sql, pattern)
+	sql, values := fold(dialect, dialect.Quote(column), pattern)
+	q = q.WhereRaw(sql, values...)
 	return b.OrWhereGroup(func(g *model.Builder[T]) *model.Builder[T] { return g.WhereExists(q) })
 }
 

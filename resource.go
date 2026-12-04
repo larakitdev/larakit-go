@@ -519,11 +519,11 @@ func (s *Resource[T]) lookup(r *web.Request, text string) (map[string]any, error
 	if !s.global || !s.visible(r) {
 		return nil, nil
 	}
-	pattern, quote := like(text), db.From(r).Dialect().Quote
+	pattern, dialect := like(text), db.From(r).Dialect()
 	b := s.start(r).WhereGroup(func(g *model.Builder[T]) *model.Builder[T] {
 		for _, c := range s.columns {
 			if c.CanSearch {
-				g = search(g, c.place, quote, pattern)
+				g = search(g, c.place, dialect, pattern)
 			}
 		}
 		return g

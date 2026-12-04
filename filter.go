@@ -255,13 +255,13 @@ func (s *Resource[T]) narrow(ctx context.Context, r *web.Request, b *model.Build
 		return b, nil
 	}
 	pattern := like(text)
-	quote := db.From(ctx).Dialect().Quote
+	dialect := db.From(ctx).Dialect()
 	return b.WhereGroup(func(g *model.Builder[T]) *model.Builder[T] {
 		any := false
 		for _, c := range s.columns {
 			if c.CanSearch {
 				any = true
-				g = search(g, c.place, quote, pattern)
+				g = search(g, c.place, dialect, pattern)
 			}
 		}
 		if !any {
