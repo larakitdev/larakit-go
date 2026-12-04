@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/larakitdev/larakit/main/docs/images/icon.svg" alt="" width="64">
+
 # Larakit for Go
 
 Admin panels for [Laravel Go](https://laravel.com/go): tables, forms, actions, dashboards, themes, plugins and
