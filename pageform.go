@@ -1,0 +1,109 @@
+package larakit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"go.laravel.com/web"
+)
+
+// PageForm is a form on a page of the panel, such as the settings of a shop. [NewPageForm]
+// creates one, and [Page.Form] puts it on a page.
+type PageForm struct {
+	fields []Field
+	load   func(ctx context.Context) (any, error)
+	save   func(r *web.Request) (string, error)
+}
+
+// NewPageForm makes a form for a page. load gives the values the form starts with, by the JSON
+// names of In. save gets what the visitor typed, validated by the rules of In, and answers with
+// a message:
+//
+//	larakit.NewPageForm(loadSettings, saveSettings,
+//		larakit.TextInput("name", "Shop name"),
+//		larakit.Toggle("open", "Open"))
+func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(ctx context.Context, in In) (string, error), fields ...Field) *PageForm {
+	return &PageForm{
+		fields: append([]Field{}, fields...),
+		load:   func(ctx context.Context) (any, error) { return load(ctx) },
+		save: func(r *web.Request) (string, error) {
+			in, err := r.Validate[In]()
+			if err != nil {
+				return "", err
+			}
+			return save(r, in)
+		},
+	}
+}
+
+// Form puts a form on the page, with a Save button. Saving needs the permission
+// page.{page}.save; without it, the form is shown read only.
+func (p *Page) Form(f *PageForm) *Page { p.form = f; return p }
+
+func (f *PageForm) check(page string, types map[string]bool) error {
+	if len(f.fields) == 0 {
+		return fmt.Errorf("larakit: the form of the page %s has no fields", page)
+	}
+	var errs []error
+	seen := map[string]bool{}
+	for _, field := range f.fields {
+		if seen[field.Key] {
+			return fmt.Errorf("larakit: the form of the page %s has two fields named %s", page, field.Key)
+		}
+		seen[field.Key] = true
+		errs = append(errs, checkType(types, fieldTypes, "field", field.Type), field.checkChoices())
+		if field.Choosing.Remote || field.Choosing.New != nil || field.Type == "hidden" || field.Type == "file" {
+			errs = append(errs, fmt.Errorf("larakit: page %s: a field of a page's form can't be remote, create options, be hidden or upload files", page))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (p *Page) canSave(ctx context.Context) bool {
+	return p.gate.allows(ctx, p.permission+".save")
+}
+
+// values reads the form's values. A secret field, such as a password, starts empty.
+func (p *Page) values(r *web.Request) *web.Response {
+	if p.form == nil {
+		return web.Abort(404)
+	}
+	if !p.allowed(r) {
+		return web.Abort(403)
+	}
+	in, err := p.form.load(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return web.Fail(err)
+	}
+	all := map[string]any{}
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return web.Fail(fmt.Errorf("larakit: the form of the page %s loads %T, which is not an object", p.name, in))
+	}
+	values := map[string]any{}
+	for _, f := range p.form.fields {
+		if !f.secret() {
+			values[f.Key] = all[f.Key]
+		}
+	}
+	return web.JSON(map[string]any{"values": values})
+}
+
+func (p *Page) saveForm(r *web.Request) *web.Response {
+	if p.form == nil {
+		return web.Abort(404)
+	}
+	if !p.allowed(r) || !p.canSave(r) {
+		return web.Abort(403)
+	}
+	msg, err := p.form.save(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(map[string]any{"message": msg})
+}

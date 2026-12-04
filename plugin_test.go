@@ -97,6 +97,11 @@ func TestPluginsAreChecked(t *testing.T) {
 			larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "", nil }))}},
 		"panel page action color": {Pages: []*larakit.Page{larakit.NewPage("a", "A").Actions(
 			larakit.HeaderAction("b", "B", func(context.Context) (string, error) { return "", nil }).Color("pink"))}},
+		"panel page form file":  {Pages: []*larakit.Page{larakit.NewPage("a", "A").Form(larakit.NewPageForm(noSettings, saveNothing, larakit.FileUpload("f", "F")))}},
+		"panel page form empty": {Pages: []*larakit.Page{larakit.NewPage("a", "A").Form(larakit.NewPageForm(noSettings, saveNothing))}},
+		"plugin page form": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
+			p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Form(larakit.NewPageForm(noSettings, saveNothing, larakit.TextInput("a", "A")))}
+		})}},
 		"page no load":  {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x")} })}},
 		"page no label": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "").Load(nothing)} })}},
 		"nav":           {Layout: larakit.Layout{Nav: "bottom"}},
@@ -194,3 +199,7 @@ func TestPluginChecksItself(t *testing.T) {
 		}
 	}
 }
+
+func noSettings(context.Context) (app.SettingsInput, error) { return app.SettingsInput{}, nil }
+
+func saveNothing(context.Context, app.SettingsInput) (string, error) { return "", nil }

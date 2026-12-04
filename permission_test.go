@@ -114,11 +114,22 @@ func TestCanOpensOnePermission(t *testing.T) {
 	c.PostJSON("/admin/api/posts/2/actions/delete", map[string]any{}).AssertOK()
 }
 
+// TestFormPageNeedsSave shows a form read only to a visitor who may open the page but not save.
+func TestFormPageNeedsSave(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Can = func(_ context.Context, name string) bool { return name == "page.settings" }
+	})
+	c.GetJSON("/admin/api/panel").AssertOK().AssertJSONPath("pages.0.name", "settings").AssertJSONPath("pages.0.form.canSave", false)
+	c.GetJSON("/admin/api/settings/form").AssertOK()
+	c.PostJSON("/admin/api/settings/form", map[string]any{"name": "x"}).AssertStatus(http.StatusForbidden)
+}
+
 // demoPermissions is what the demo panel lets people do. The Rust test has the same list.
 var demoPermissions = []string{
 	"posts.view", "posts.create", "posts.update", "posts.action.note", "posts.action.delete", "posts.action.hello", "posts.bulk.publish",
 	"topics.view",
 	"page.reports", "page.reports.action.export", "page.reports.action.hidden",
+	"page.settings", "page.settings.save",
 	"page.stars/ratings",
 	"widget.overview", "widget.by-status", "widget.per-day", "widget.trend", "widget.by-author", "widget.latest", "widget.secret", "widget.stars-average",
 	"notifications",

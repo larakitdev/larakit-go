@@ -314,6 +314,42 @@ func reports() *larakit.Page {
 		)
 }
 
+// SettingsInput is the form of the settings page.
+type SettingsInput struct {
+	Name string `json:"name"`
+	Open bool   `json:"open"`
+}
+
+func (f *SettingsInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(50)))
+}
+
+// The settings are kept in memory: the test application has no table for them.
+var (
+	kept     = SettingsInput{Name: "Blog", Open: true}
+	keptLock sync.Mutex
+)
+
+// settings is a page of the panel with a form.
+func settings() *larakit.Page {
+	load := func(context.Context) (SettingsInput, error) {
+		keptLock.Lock()
+		defer keptLock.Unlock()
+		return kept, nil
+	}
+	save := func(_ context.Context, in SettingsInput) (string, error) {
+		keptLock.Lock()
+		defer keptLock.Unlock()
+		kept = in
+		return "Saved.", nil
+	}
+	return larakit.NewPage("settings", "Settings").Icon("gear").
+		Form(larakit.NewPageForm(load, save,
+			larakit.TextInput("name", "Blog name").Required(),
+			larakit.Toggle("open", "Open"),
+		))
+}
+
 func dashboard() []*larakit.Widget {
 	count := func(ctx context.Context, status string) (int, error) {
 		return model.Query[Post]().Where("status", "=", status).Count(ctx)
@@ -516,7 +552,7 @@ func Options() laravel.Options {
 			Plugins:   []*larakit.Plugin{stars.Plugin(average)},
 			Screens:   []larakit.Screen{Posts(), Topics()},
 			Dashboard: dashboard(),
-			Pages:     []*larakit.Page{reports()},
+			Pages:     []*larakit.Page{reports(), settings()},
 			Dates:     7,
 			User: func(*web.Request) *larakit.Visitor {
 				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}

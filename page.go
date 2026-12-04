@@ -25,6 +25,7 @@ type Page struct {
 	gate        gate
 	permission  string
 	load        func(ctx context.Context) (map[string]any, error)
+	form        *PageForm
 }
 
 // NewPage creates a page. Its address is #/{name}, or #/{plugin}/{name} for a plugin's page,
@@ -86,6 +87,9 @@ func (p *Page) prepare(types map[string]bool) error {
 		names[a.Name()] = true
 		errs = append(errs, looks("action", a.Name(), a.Info), checkAsk(a.Name(), a.Form, types))
 	}
+	if p.form != nil {
+		errs = append(errs, p.form.check(p.name, types))
+	}
 	return errors.Join(errs...)
 }
 
@@ -100,6 +104,9 @@ func (p *Page) icons() []string {
 func (p *Page) bind(g gate) []Permission {
 	p.gate, p.permission = g, "page."+p.name
 	list := []Permission{{Name: p.permission, Label: "View", Group: p.label}}
+	if p.form != nil {
+		list = append(list, Permission{Name: p.permission + ".save", Label: "Save", Group: p.label})
+	}
 	for _, a := range p.actions {
 		list = append(list, Permission{Name: p.permission + ".action." + a.Name(), Label: a.Text, Group: p.label})
 	}
@@ -119,13 +126,21 @@ func (p *Page) define(ctx context.Context) map[string]any {
 			widgets = append(widgets, w.define())
 		}
 	}
-	return map[string]any{"name": p.name, "label": p.label, "icon": p.icon, "group": p.group, "description": p.description, "actions": actions, "widgets": widgets}
+	out := map[string]any{"name": p.name, "label": p.label, "icon": p.icon, "group": p.group, "description": p.description, "actions": actions, "widgets": widgets}
+	if p.form != nil {
+		out["form"] = map[string]any{"fields": p.form.fields, "canSave": p.canSave(ctx)}
+	}
+	return out
 }
 
 func (p *Page) routes(route *routing.Router, prefix string) {
 	base := prefix + "/api/" + p.name
 	route.Get(base+"/widgets/{widget}", p.widget)
 	route.Post(base+"/actions/{action}", p.act)
+	if p.form != nil {
+		route.Get(base+"/form", p.values)
+		route.Post(base+"/form", p.saveForm)
+	}
 }
 
 func (p *Page) widget(r *web.Request) *web.Response {
