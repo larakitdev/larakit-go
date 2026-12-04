@@ -1,0 +1,226 @@
+package larakit_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	larakit "github.com/larakitdev/larakit/go"
+	"github.com/larakitdev/larakit/go/demo/app"
+	laravel "go.laravel.com"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/web"
+	"go.laravel.com/webtest"
+)
+
+func client(t testing.TB, change func(o *laravel.Options)) *laraveltest.Client {
+	t.Helper()
+	o := app.Options()
+	workers(&o)
+	if change != nil {
+		change(&o)
+	}
+	if p := o.Packages[0].(*larakit.Panel); p.Roles == nil {
+		// With roles on, the panel brings this migration itself.
+		o.Migrations = append(o.Migrations, larakit.RolesMigration)
+	}
+	return laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase)
+}
+
+// database is the test database. Everything in it is deleted.
+func database() string {
+	if url := os.Getenv("LARAKIT_TEST_DATABASE_URL"); url != "" {
+		return url
+	}
+	return "sqlite::memory:"
+}
+
+// dig reads "data.0.cells.user.name", trying the longest key first so dotted keys work.
+func dig(v any, path string) any {
+	if path == "" {
+		return v
+	}
+	parts := strings.Split(path, ".")
+	for n := len(parts); n > 0; n-- {
+		key, rest := strings.Join(parts[:n], "."), strings.Join(parts[n:], ".")
+		switch x := v.(type) {
+		case map[string]any:
+			if child, ok := x[key]; ok {
+				return dig(child, rest)
+			}
+		case []any:
+			if i, err := strconv.Atoi(key); err == nil && i < len(x) {
+				return dig(x[i], rest)
+			}
+		}
+	}
+	return nil
+}
+
+func TestConformance(t *testing.T) {
+	raw, err := os.ReadFile("../protocol/conformance/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Method, Path string
+		Body               map[string]any
+		Status             int
+		Expect             map[string]any
+		Headers, Save      map[string]string
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	base := client(t, nil)
+	// A saved value goes into paths and headers as text, and replaces a whole "$name" in a
+	// body or an expectation, keeping its type.
+	saved := map[string]any{}
+	fill := func(s string) string {
+		for name, v := range saved {
+			s = strings.ReplaceAll(s, "$"+name, fmt.Sprint(v))
+		}
+		return s
+	}
+	var value func(v any) any
+	value = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			if found, ok := saved[strings.TrimPrefix(v, "$")]; ok && strings.HasPrefix(v, "$") {
+				return found
+			}
+		case []any:
+			out := make([]any, len(v))
+			for i, item := range v {
+				out[i] = value(item)
+			}
+			return out
+		case map[string]any:
+			out := map[string]any{}
+			for k, item := range v {
+				out[k] = value(item)
+			}
+			return out
+		}
+		return v
+	}
+	for _, tc := range cases {
+		c := base
+		for k, v := range tc.Headers {
+			c = c.WithHeader(k, fill(v))
+		}
+		path := "/admin" + fill(tc.Path)
+		var res *webtest.Response
+		switch tc.Method {
+		case "GET":
+			res = c.GetJSON(path)
+		case "POST":
+			res = c.PostJSON(path, value(tc.Body))
+		case "PUT":
+			res = c.PutJSON(path, value(tc.Body))
+		}
+		if res.Status != tc.Status {
+			t.Errorf("%s: status %d, want %d", tc.Name, res.Status, tc.Status)
+			continue
+		}
+		if len(tc.Expect)+len(tc.Save) == 0 {
+			continue
+		}
+		body := res.JSON[any]()
+		for name, path := range tc.Save {
+			saved[name] = dig(body, path)
+		}
+		for path, want := range tc.Expect {
+			want = value(want)
+			if got := dig(body, path); got != want {
+				t.Errorf("%s: %s = %v, want %v", tc.Name, path, got, want)
+			}
+		}
+	}
+}
+
+func TestAccessIsEnforcedOnEveryRoute(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Access = func(*web.Request) bool { return false }
+	})
+	for _, p := range []string{"", "/api/panel", "/api/dashboard/overview", "/api/plugins/stars/about", "/api/plugins/stars/pages/ratings", "/api/posts", "/api/posts/1", "/api/posts/options/user_id", "/api/posts/filters/author"} {
+		c.GetJSON("/admin" + p).AssertStatus(http.StatusForbidden)
+	}
+	c.PostJSON("/admin/api/posts/bulk/publish", map[string]any{"all": true}).AssertStatus(http.StatusForbidden)
+	c.PostJSON("/admin/api/posts", map[string]any{}).AssertStatus(http.StatusForbidden)
+	c.PutJSON("/admin/api/posts/1", map[string]any{}).AssertStatus(http.StatusForbidden)
+	c.PostJSON("/admin/api/posts/2/actions/delete", map[string]any{}).AssertStatus(http.StatusForbidden)
+}
+
+func TestQueryCountDoesNotGrowWithRows(t *testing.T) {
+	n := 0
+	c := client(t, func(o *laravel.Options) { o.QueryListener = func(context.Context, db.ExecutedQuery) { n++ } })
+	count := func(path string) int { n = 0; c.GetJSON(path).AssertOK(); return n }
+	one, many := count("/admin/api/posts?search=post%2007"), count("/admin/api/posts")
+	if one != many {
+		t.Errorf("1 row ran %d queries, 25 rows ran %d", one, many)
+	}
+}
+
+func TestMissingAccessStopsTheApplication(t *testing.T) {
+	if err := (&larakit.Panel{Path: "/admin"}).Register(nil); err == nil {
+		t.Error("a panel without Access registered")
+	}
+}
+
+func TestThemeIsChecked(t *testing.T) {
+	for name, theme := range map[string]larakit.Theme{
+		"preset":     {Preset: "nope"},
+		"mode":       {Mode: "nope"},
+		"token":      {Tokens: map[string]string{"nope": "red"}},
+		"value":      {Dark: map[string]string{"bg": "red; } body { display: none"}},
+		"url":        {Light: map[string]string{"bg": "URL(https://example.com)"}},
+		"stylesheet": {Stylesheets: []string{"//example.com/a.css"}},
+	} {
+		p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Theme: theme}
+		if err := p.Register(nil); err == nil || !strings.HasPrefix(err.Error(), "larakit: ") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestThemeNamesMatchTheProtocol(t *testing.T) {
+	raw, err := os.ReadFile("../protocol/theme.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct{ Presets, Tokens []string }
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(want.Presets, larakit.Presets) || !slices.Equal(want.Tokens, larakit.TokenNames) {
+		t.Error("theme names differ from protocol/theme.json")
+	}
+}
+
+func TestFilesHaveVersionedAddresses(t *testing.T) {
+	c := client(t, nil)
+	page := c.Get("/admin").AssertOK()
+	if got := page.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("page: Cache-Control %q", got)
+	}
+	found := regexp.MustCompile(`"(/vendor/larakit/(?:app\.js|style\.css)\?id=[0-9a-f]+)"`).FindAllStringSubmatch(string(page.Body), -1)
+	if len(found) != 2 {
+		t.Fatalf("addresses: %v in %s", found, page.Body)
+	}
+	for _, f := range found {
+		for _, encoding := range []string{"br", "identity"} {
+			if got := c.WithHeader("Accept-Encoding", encoding).Get(f[1]).AssertOK().Header.Get("Cache-Control"); !strings.Contains(got, "immutable") {
+				t.Errorf("%s: Cache-Control %q", f[1], got)
+			}
+		}
+	}
+}

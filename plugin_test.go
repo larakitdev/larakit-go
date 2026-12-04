@@ -1,0 +1,172 @@
+package larakit_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	larakit "github.com/larakitdev/larakit/go"
+	"github.com/larakitdev/larakit/go/demo/app"
+	"github.com/larakitdev/larakit/go/demo/stars"
+	laravel "go.laravel.com"
+	"go.laravel.com/web"
+)
+
+func star() *larakit.Plugin {
+	return stars.Plugin(func(context.Context) (float64, error) { return 0, nil })
+}
+
+// changed is the stars plugin with one part of its manifest changed.
+func changed(t *testing.T, key string, value any) *larakit.Plugin {
+	t.Helper()
+	p := star()
+	m := map[string]any{}
+	if err := json.Unmarshal(p.Manifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	m[key] = value
+	p.Manifest, _ = json.Marshal(m)
+	return p
+}
+
+func replacing(id string) *larakit.Plugin {
+	return &larakit.Plugin{
+		Manifest: []byte(`{"id":"` + id + `","name":"x","version":"1","protocol":1,"languages":["go"],"script":"plugin.js","replaces":["nav"]}`),
+		Files:    fstest.MapFS{"plugin.js": {Data: []byte("x")}},
+	}
+}
+
+func TestLayoutAndReplacedParts(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel)
+		p.Layout = larakit.Layout{Nav: "top", Form: "drawer"}
+		p.Plugins = append(p.Plugins, replacing("menu"))
+	})
+	body := c.GetJSON("/admin/api/panel").AssertOK().JSON[any]()
+	for path, want := range map[string]string{"layout.nav": "top", "layout.width": "full", "layout.form": "drawer", "plugins.1.replaces.0": "nav"} {
+		if got := dig(body, path); got != want {
+			t.Errorf("%s = %v, want %s", path, got, want)
+		}
+	}
+}
+
+func TestPluginsAreChecked(t *testing.T) {
+	with := func(p *larakit.Plugin, change func(p *larakit.Plugin)) *larakit.Plugin { change(p); return p }
+	for name, panel := range map[string]larakit.Panel{
+		"nil":        {Plugins: []*larakit.Plugin{nil}},
+		"manifest":   {Plugins: []*larakit.Plugin{{Manifest: []byte("{")}}},
+		"twice":      {Plugins: []*larakit.Plugin{star(), star()}},
+		"id":         {Plugins: []*larakit.Plugin{changed(t, "id", "../x")}},
+		"no name":    {Plugins: []*larakit.Plugin{changed(t, "name", "")}},
+		"no version": {Plugins: []*larakit.Plugin{changed(t, "version", "")}},
+		"protocol":   {Plugins: []*larakit.Plugin{changed(t, "protocol", 2)}},
+		"language":   {Plugins: []*larakit.Plugin{changed(t, "languages", []string{"rust"})}},
+		"file":       {Plugins: []*larakit.Plugin{changed(t, "script", "gone.js")}},
+		"path":       {Plugins: []*larakit.Plugin{changed(t, "script", "../plugin.js")}},
+		"no script":  {Plugins: []*larakit.Plugin{changed(t, "script", "")}},
+		"component":  {Plugins: []*larakit.Plugin{changed(t, "columns", []string{"a/b"})}},
+		"no files":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = nil })}},
+		"folder":     {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = fstest.MapFS{"plugin.js/x": {}, "plugin.css": {}} })}},
+		"preset":     {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Presets = map[string]larakit.Preset{"A b": {}} })}},
+		"bad token": {Theme: larakit.Theme{Preset: "stars/x"}, Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
+			p.Presets = map[string]larakit.Preset{"x": {Dark: map[string]string{"bg": "url(x)"}}}
+		})}},
+		"unknown part":    {Plugins: []*larakit.Plugin{changed(t, "replaces", []string{"footer"})}},
+		"part twice":      {Plugins: []*larakit.Plugin{changed(t, "replaces", []string{"nav", "nav"})}},
+		"both replace":    {Plugins: []*larakit.Plugin{replacing("a"), replacing("b")}},
+		"part, no code":   {Plugins: []*larakit.Plugin{{Manifest: []byte(`{"id":"x","name":"x","version":"1","protocol":1,"languages":["go"],"replaces":["nav"]}`)}}},
+		"page not listed": {Plugins: []*larakit.Plugin{changed(t, "pages", []string{})}},
+		"page name":       {Plugins: []*larakit.Plugin{changed(t, "pages", []string{"ratings", "a/b"})}},
+		"page twice":      {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = append(p.Pages, p.Pages[0]) })}},
+		"page nil":        {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = append(p.Pages, nil) })}},
+		"page no load":    {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x", nil)} })}},
+		"page no label":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "", nothing)} })}},
+		"nav":             {Layout: larakit.Layout{Nav: "bottom"}},
+		"width":           {Layout: larakit.Layout{Width: "10px"}},
+		"form":            {Layout: larakit.Layout{Form: "page"}},
+		"no plugin":       {Screens: []larakit.Screen{app.Posts()}},
+		"other preset":    {Theme: larakit.Theme{Preset: "stars/night"}},
+		"unknown widget": {Plugins: []*larakit.Plugin{star()}, Dashboard: []*larakit.Widget{larakit.CustomWidget("stars/stars", "a", "",
+			func(context.Context) (map[string]any, error) { return nil, nil })}},
+		"unknown field": {Plugins: []*larakit.Plugin{changed(t, "fields", []string{})}, Screens: []larakit.Screen{app.Posts()}},
+		"list column":   {Dashboard: []*larakit.Widget{larakit.List("a", "", 5, all, larakit.Custom("stars/stars", "rating", ""))}},
+		"widget name":   {Plugins: []*larakit.Plugin{star()}, Dashboard: []*larakit.Widget{larakit.BarChart("stars-average", "", points)}},
+		"screen name":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Screens = []larakit.Screen{app.Posts()} })}, Screens: []larakit.Screen{app.Posts()}},
+		"reserved":      {Plugins: []*larakit.Plugin{star()}, Screens: []larakit.Screen{larakit.For[app.Post]("plugins", "")}},
+	} {
+		panel.Path, panel.Access = "/admin", func(*web.Request) bool { return true }
+		if err := panel.Register(nil); err == nil || !strings.HasPrefix(err.Error(), "larakit: ") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestPluginFilesAreServed(t *testing.T) {
+	c := client(t, nil)
+	plugin := c.GetJSON("/admin/api/panel").AssertOK().JSON[map[string]any]()["plugins"].([]any)[0].(map[string]any)
+	for _, key := range []string{"script", "style"} {
+		url, _ := plugin[key].(string)
+		if !strings.HasPrefix(url, "/vendor/larakit-stars/plugin.") || !strings.Contains(url, "?id=") {
+			t.Errorf("%s: %q", key, url)
+		}
+		c.Get(url).AssertOK()
+	}
+}
+
+func TestPluginPresetOrder(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Theme = larakit.Theme{Preset: "stars/night", Tokens: map[string]string{"bg": "#111"}, Dark: map[string]string{"surface": "#222"}}
+	})
+	body := c.GetJSON("/admin/api/panel").AssertOK().JSON[any]()
+	for path, want := range map[string]string{
+		"theme.light.primary": "#7c3aed", "theme.light.bg": "#111", "theme.dark.primary": "#a78bfa",
+		"theme.dark.bg": "#111", "theme.dark.surface": "#222", "theme.dark.radius": "1rem",
+	} {
+		if got := dig(body, path); got != want {
+			t.Errorf("%s = %v, want %s", path, got, want)
+		}
+	}
+}
+
+func nothing(context.Context) (map[string]any, error) { return nil, nil }
+
+func TestPagesAreGuarded(t *testing.T) {
+	open := true
+	c := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel).Plugins[0]
+		p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x", nothing).Allow(func(context.Context) bool { return open })}
+	})
+	c.GetJSON("/admin/api/plugins/stars/pages/ratings").AssertOK()
+	open = false
+	c.GetJSON("/admin/api/plugins/stars/pages/ratings").AssertStatus(403)
+	if got := dig(c.GetJSON("/admin/api/panel").JSON[any](), "pages.0"); got != nil {
+		t.Errorf("a hidden page is listed: %v", got)
+	}
+}
+
+func TestPluginBootErrorStopsTheApplication(t *testing.T) {
+	p := star()
+	p.Files, p.Manifest = nil, []byte(`{"id":"x","name":"x","version":"1","protocol":1,"languages":["go"]}`)
+	p.Dashboard, p.Pages = nil, nil
+	p.Boot = func(*laravel.Registrar) error { return errors.New("no license") }
+	panel := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Plugins: []*larakit.Plugin{p}}
+	if err := panel.Register(nil); err == nil || !strings.Contains(err.Error(), "plugin x: no license") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestPluginChecksItself(t *testing.T) {
+	if err := star().Check(); err != nil {
+		t.Error(err)
+	}
+	bad := star()
+	bad.Presets = map[string]larakit.Preset{"x": {Dark: map[string]string{"bg": "url(x)"}}}
+	for _, p := range []*larakit.Plugin{nil, bad, changed(t, "widgets", []string{})} {
+		if p.Check() == nil {
+			t.Error("a broken plugin passed")
+		}
+	}
+}

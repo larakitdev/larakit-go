@@ -1,0 +1,520 @@
+// Package app is the demo application. It is open to everyone, so run it only on your own machine.
+package app
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	larakit "github.com/larakitdev/larakit/go"
+	"github.com/larakitdev/larakit/go/action"
+	"github.com/larakitdev/larakit/go/demo/stars"
+	laravel "go.laravel.com"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
+	"go.laravel.com/model"
+	"go.laravel.com/schema"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+type User struct {
+	ID   int64
+	Name string
+}
+
+type Post struct {
+	ID         int64
+	UserID     int64
+	Title      string
+	Status     string
+	Note       string
+	Group      string
+	Rating     string
+	Category   string
+	Tags       *db.JSON[[]string]
+	Featured   bool
+	Priority   int64
+	Visibility string
+	Layout     string
+	PublishOn  *date.Date
+	RemindAt   *time.Time
+	Code       string
+	Internal   string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+
+	User   *User   `model:"belongs_to"`
+	Topics []Topic `model:"belongs_to_many"`
+}
+
+type Topic struct {
+	ID   int64
+	Name string
+}
+
+type TopicInput struct {
+	Name string `json:"name"`
+}
+
+func (f *TopicInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(40), rule.Unique("topics", "name")))
+}
+
+func addTopic(ctx context.Context, in TopicInput) (larakit.Choice, error) {
+	t := Topic{Name: in.Name}
+	err := model.Create(ctx, &t)
+	return larakit.Choice{Value: t.ID, Label: t.Name}, err
+}
+
+func addUser(ctx context.Context, in TopicInput) (larakit.Choice, error) {
+	u := User{Name: in.Name}
+	err := model.Create(ctx, &u)
+	return larakit.Choice{Value: u.ID, Label: u.Name}, err
+}
+
+type PostInput struct {
+	Title      string     `json:"title"`
+	UserID     *int64     `json:"user_id"`
+	Status     string     `json:"status"`
+	Category   string     `json:"category"`
+	Tags       []string   `json:"tags"`
+	Topics     []int64    `json:"topics"`
+	Note       string     `json:"note"`
+	Rating     string     `json:"rating"`
+	Featured   bool       `json:"featured"`
+	Priority   int64      `json:"priority"`
+	Visibility string     `json:"visibility"`
+	Layout     string     `json:"layout"`
+	PublishOn  *date.Date `json:"publish_on"`
+	RemindAt   *time.Time `json:"remind_at"`
+	Code       string     `json:"code"`
+	Internal   string     `json:"internal"`
+	Pass       string     `json:"pass"`
+}
+
+func (f *PostInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Title, rule.Required, rule.Max(120)),
+		rule.Field(&f.Status, rule.Required, rule.In("draft", "published")),
+		rule.Field(&f.UserID, rule.Exists("users", "id")),
+		rule.Field(&f.Category, rule.In("guide", "story", "fix", "feature")),
+		rule.Field(&f.Tags, rule.Max(3), rule.Each(rule.In(tags...))),
+		rule.Field(&f.Topics, rule.Max(5), rule.Each(rule.Exists("topics", "id"))),
+		rule.Field(&f.Note, rule.Max(500)),
+		rule.Field(&f.Priority, rule.Between(0, 10)),
+		rule.Field(&f.Visibility, rule.In("everyone", "members", "nobody")),
+		rule.Field(&f.Layout, rule.In("narrow", "wide")),
+		rule.Field(&f.Code, rule.Max(20)),
+		rule.Field(&f.Internal, rule.Max(20)),
+		rule.Field(&f.Pass, rule.Min(8)),
+		rule.Field(&f.Rating, rule.In("0", "1", "2", "3", "4", "5")),
+	)
+}
+
+var tags = []string{"go", "rust", "php", "design", "speed", "security"}
+
+func fill(in PostInput, p *Post) {
+	if p.UserID == 0 {
+		p.UserID, p.Group, p.Rating = 1, "news", "0"
+	}
+	if in.UserID != nil {
+		p.UserID = *in.UserID
+	}
+	p.Featured, p.Priority, p.PublishOn, p.RemindAt = in.Featured, in.Priority, in.PublishOn, in.RemindAt
+	p.Visibility = cmp.Or(in.Visibility, p.Visibility, "everyone")
+	p.Layout = cmp.Or(in.Layout, p.Layout, "narrow")
+	p.Code, p.Internal = in.Code, in.Internal
+	if in.Rating != "" {
+		p.Rating = in.Rating
+	}
+	p.Title, p.Status, p.Note = in.Title, in.Status, in.Note
+	list := db.NewJSON(append([]string{}, in.Tags...))
+	p.Category, p.Tags = in.Category, &list
+	p.Topics = larakit.Related[Topic](in.Topics)
+}
+
+func Posts() *larakit.Resource[Post] {
+	return larakit.For[Post]("posts", "Posts").Icon("file").Group("Content").
+		Columns(
+			larakit.Text("title", "Title").Sortable().Searchable(),
+			larakit.Text("user.name", "Author").Sortable().Searchable(),
+			larakit.Badge("status", "Status").Sortable().Colors(map[string]string{"draft": "warning", "published": "success"}),
+			larakit.Text("group", "Group").Sortable().Searchable().Toggleable(),
+			larakit.Custom("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}).Sortable(),
+			larakit.Text("created_at", "Created").DateTime().NoWrap().Hidden(),
+			larakit.Text("category", "Category").Placeholder("None").Description("note").Hidden(),
+			larakit.Text("internal", "Internal").Hidden(),
+		).
+		Form(fill,
+			larakit.TextInput("title", "Title"),
+			larakit.SelectFrom[User]("user_id", "Author", "name", nil).Default("1").
+				Creating(addUser, larakit.TextInput("name", "Name")).
+				AllowCreating(func(context.Context) bool { return false }),
+			larakit.Select("status", "Status").Choices(
+				larakit.Choice{Value: "draft", Label: "Draft", Description: "Only you can see it"},
+				larakit.Choice{Value: "published", Label: "Published", Description: "Everyone can read it"},
+				larakit.Choice{Value: "archived", Label: "Archived", Description: "Not possible yet", Disabled: true},
+			).Default("draft"),
+			larakit.Select("category", "Category").Choices(
+				larakit.Choice{Value: "guide", Label: "Guide", Group: "Articles"},
+				larakit.Choice{Value: "story", Label: "Story", Group: "Articles"},
+				larakit.Choice{Value: "fix", Label: "Bug fix", Group: "Releases"},
+				larakit.Choice{Value: "feature", Label: "New feature", Group: "Releases"},
+			).Searchable().Clearable().Placeholder("No category"),
+			larakit.Select("tags", "Tags", tags...).Multiple().Searchable().MaxItems(3),
+			larakit.SelectMany[Topic]("topics", "Topics", "name", nil).MaxItems(5).
+				Creating(addTopic, larakit.TextInput("name", "Name")),
+			larakit.Textarea("note", "Publishing note").VisibleWhen("status", "published"),
+			larakit.CustomField("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}),
+			larakit.Section("Publishing",
+				larakit.Toggle("featured", "Featured").OnColor("success").Helper("Shown first on the home page."),
+				larakit.TextInput("priority", "Priority").Integer().Min(0).Max(10).Suffix("of 10").Default(0).VisibleWhen("featured", "true"),
+				larakit.Radio("visibility", "Visible to").Choices(
+					larakit.Choice{Value: "everyone", Label: "Everyone", Description: "Also without an account"},
+					larakit.Choice{Value: "members", Label: "Members"},
+					larakit.Choice{Value: "nobody", Label: "Nobody", Disabled: true},
+				).Default("everyone"),
+				larakit.ToggleButtons("layout", "Layout", "narrow", "wide").Grouped().Colors(map[string]string{"wide": "info"}).Default("narrow"),
+				larakit.DatePicker("publish_on", "Publish on").RequiredWhen("featured", "true"),
+				larakit.DateTimePicker("remind_at", "Remind at").Hint("Your time"),
+				larakit.TextInput("code", "Code").Mask("aa-999").Copyable().Placeholder("AB-123").DisabledOn(larakit.Edit),
+				larakit.TextInput("pass", "Password").Password().Revealable().SpanFull(),
+				larakit.TextInput("internal", "Internal").Default("kept").AllowSee(func(context.Context) bool { return false }),
+			).Description("When and to whom the post is shown").Columns(2).Collapsible().SpanFull(),
+		).
+		Filters(
+			larakit.SelectFilter[Post]("status", "Status", larakit.Choice{Value: "draft", Label: "Draft"}, larakit.Choice{Value: "published", Label: "Published"}),
+			larakit.SelectFilter[Post]("rating", "Rating", larakit.Choice{Value: "0", Label: "None"}, larakit.Choice{Value: "4", Label: "4 stars"}, larakit.Choice{Value: "5", Label: "5 stars"}).Multiple(),
+			larakit.SelectFilterFrom[Post, User]("author", "Author", "name", nil).Column("user_id"),
+			larakit.DateFilter[Post]("created_at", "Created"),
+			larakit.EmptyFilter[Post]("tags", "Tags").Labels("With tags", "Without tags"),
+			larakit.ToggleFilter[Post]("release", "Releases only", func(_ context.Context, q *model.Builder[Post]) *model.Builder[Post] {
+				// The "or" shows that a filter stays apart from the others.
+				return q.WhereEq("group", "release").OrWhereEq("group", "hotfix")
+			}),
+		).
+		PerPage(10, 25, 50).DefaultPerPage(25).
+		Empty("No posts found", "Try another search or fewer filters.").
+		Actions(action.New("delete", "Delete", func(ctx context.Context, p *Post) (string, error) {
+			return "Post deleted.", remove(ctx, p)
+		}).Confirm("Delete this post?").Danger().Icon("trash").Authorize(mayDelete)).
+		BulkActions(
+			action.NewBulk("publish", "Publish", func(ctx context.Context, posts []*Post) (string, error) {
+				for _, p := range posts {
+					p.Status = "published"
+					if err := model.Save(ctx, p); err != nil {
+						return "", err
+					}
+				}
+				return fmt.Sprintf("%d published.", len(posts)), nil
+			}),
+			action.NewBulk("delete", "Delete", func(ctx context.Context, posts []*Post) (string, error) {
+				for _, p := range posts {
+					if err := remove(ctx, p); err != nil {
+						return "", err
+					}
+				}
+				return fmt.Sprintf("%d deleted.", len(posts)), nil
+			}).Confirm("Delete the chosen posts?").Danger().Icon("trash").Authorize(mayDelete),
+		).
+		// A post titled "Hidden" is kept from everyone, to show a rule for one record.
+		AllowViewRecord(func(_ context.Context, p *Post) bool { return p.Title != "Hidden" })
+}
+
+// Topics is only for admins. The demo has none, so nobody sees the screen.
+func Topics() *larakit.Resource[Topic] {
+	return larakit.For[Topic]("topics", "Topics").
+		Columns(larakit.Text("name", "Name")).
+		AllowView(func(context.Context) bool { return false })
+}
+
+func mayDelete(_ context.Context, p *Post) bool { return p.ID != 1 }
+
+func remove(ctx context.Context, p *Post) error {
+	if _, err := model.Sync(ctx, p, "topics", []int64{}); err != nil {
+		return err
+	}
+	return model.Delete(ctx, p)
+}
+
+func average(ctx context.Context) (float64, error) {
+	posts, err := model.Query[Post]().Get(ctx)
+	sum := 0
+	for _, p := range posts {
+		n, _ := strconv.Atoi(p.Rating)
+		sum += n
+	}
+	return float64(sum) / float64(max(len(posts), 1)), err
+}
+
+// perDay counts new posts for each day.
+func perDay(ctx context.Context, dates larakit.DateRange) ([]float64, error) {
+	values := make([]float64, len(dates.Days()))
+	posts, err := model.Query[Post]().Where("created_at", ">=", dates.From).Where("created_at", "<", dates.Until).Get(ctx)
+	for _, p := range posts {
+		values[int(p.CreatedAt.Sub(dates.From)/(24*time.Hour))]++
+	}
+	return values, err
+}
+
+func dashboard() []*larakit.Widget {
+	count := func(ctx context.Context, status string) (int, error) {
+		return model.Query[Post]().Where("status", "=", status).Count(ctx)
+	}
+	return []*larakit.Widget{
+		larakit.Stats("overview", "Overview", func(ctx context.Context) ([]larakit.Stat, error) {
+			all, err := model.Query[Post]().Count(ctx)
+			if err != nil {
+				return nil, err
+			}
+			published, err := count(ctx, "published")
+			if err != nil {
+				return nil, err
+			}
+			return []larakit.Stat{
+				{Label: "Posts", Value: all, Screen: "posts"},
+				{Label: "Drafts", Value: all - published},
+				{Label: "Share", Value: fmt.Sprintf("%d%%", published*100/max(all, 1)), Note: "published"},
+			}, nil
+		}).Wide().Poll(30 * time.Second),
+		larakit.BarChart("by-status", "Posts by status", func(ctx context.Context) ([]larakit.Point, error) {
+			var points []larakit.Point
+			for _, status := range []string{"draft", "published"} {
+				n, err := count(ctx, status)
+				if err != nil {
+					return nil, err
+				}
+				points = append(points, larakit.Point{Label: status, Value: float64(n)})
+			}
+			return points, nil
+		}),
+		larakit.LineChart("per-day", "New posts per day", func(ctx context.Context) ([]larakit.Point, error) {
+			dates := larakit.Dates(ctx)
+			values, err := perDay(ctx, dates)
+			var points []larakit.Point
+			for i, day := range dates.Days() {
+				points = append(points, larakit.Point{Label: day.Format("Jan 2"), Value: values[i]})
+			}
+			return points, err
+		}),
+		larakit.LineSeries("trend", "New posts, this and the previous period", func(ctx context.Context) ([]string, []larakit.Series, error) {
+			dates := larakit.Dates(ctx)
+			var labels []string
+			for _, day := range dates.Days() {
+				labels = append(labels, day.Format("Jan 2"))
+			}
+			now, err := perDay(ctx, dates)
+			if err != nil {
+				return nil, nil, err
+			}
+			before, err := perDay(ctx, dates.Previous())
+			return labels, []larakit.Series{{Label: "This period", Values: now}, {Label: "Previous", Values: before}}, err
+		}),
+		larakit.BarSeries("by-author", "Posts by author", func(ctx context.Context) ([]string, []larakit.Series, error) {
+			users, err := model.Query[User]().OrderBy("id").Get(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			dates := larakit.Dates(ctx)
+			posts, err := model.Query[Post]().Where("created_at", ">=", dates.From).Where("created_at", "<", dates.Until).Get(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			var labels []string
+			series := []larakit.Series{{Label: "draft"}, {Label: "published"}}
+			for _, u := range users {
+				if !slices.ContainsFunc(posts, func(p Post) bool { return p.UserID == u.ID }) {
+					continue
+				}
+				labels = append(labels, u.Name)
+				for i := range series {
+					n := 0.0
+					for _, p := range posts {
+						if p.UserID == u.ID && p.Status == series[i].Label {
+							n++
+						}
+					}
+					series[i].Values = append(series[i].Values, n)
+				}
+			}
+			return labels, series, nil
+		}),
+		larakit.List("latest", "Latest posts", 5, func(_ context.Context, q *model.Builder[Post]) *model.Builder[Post] {
+			return q.OrderByDesc("id")
+		}, larakit.Text("title", "Title"), larakit.Text("user.name", "Author"), larakit.Badge("status", "Status")).Wide(),
+		larakit.Stats("secret", "Secret", func(context.Context) ([]larakit.Stat, error) { return nil, nil }).
+			Allow(func(context.Context) bool { return false }),
+	}
+}
+
+var Migrations = []db.Migration{
+	{Name: "2026_12_03_000001_create_demo_tables", Run: func(ctx context.Context) error {
+		if err := schema.Create(ctx, "users", func(t *schema.Blueprint) { t.ID(); t.String("name") }); err != nil {
+			return err
+		}
+		return schema.Create(ctx, "posts", func(t *schema.Blueprint) {
+			t.ID()
+			t.ForeignID("user_id")
+			t.String("title")
+			t.String("status")
+			t.Text("note")
+			t.Timestamps()
+		})
+	}},
+	{Name: "2026_12_03_000002_fill_demo_tables", Run: func(ctx context.Context) error {
+		if err := model.Create(ctx, &User{Name: "Ada"}); err != nil {
+			return err
+		}
+		for i := 1; i <= 30; i++ {
+			status := "published"
+			if i%2 == 1 {
+				status = "draft"
+			}
+			now := time.Now().UTC()
+			if err := db.Table("posts").Insert(ctx, db.Values{
+				"user_id": 1, "title": fmt.Sprintf("Post %02d", i), "status": status, "note": "", "created_at": now, "updated_at": now,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{Name: "2026_12_03_000003_add_groups", Run: func(ctx context.Context) error {
+		if err := schema.Alter(ctx, "posts", func(t *schema.Blueprint) { t.String("group").Default("news") }); err != nil {
+			return err
+		}
+		linus := User{Name: "Linus"}
+		if err := model.Create(ctx, &linus); err != nil {
+			return err
+		}
+		_, err := db.Table("posts").Where("title", "=", "Post 30").Update(ctx, db.Values{"group": "release", "user_id": linus.ID})
+		return err
+	}},
+	{Name: "2026_12_03_000004_add_ratings", Run: func(ctx context.Context) error {
+		if err := schema.Alter(ctx, "posts", func(t *schema.Blueprint) { t.String("rating").Default("0") }); err != nil {
+			return err
+		}
+		_, err := db.Table("posts").Where("status", "=", "published").Update(ctx, db.Values{"rating": "4"})
+		return err
+	}},
+	{Name: "2026_12_03_000005_add_choices", Run: func(ctx context.Context) error {
+		if err := schema.Alter(ctx, "posts", func(t *schema.Blueprint) {
+			t.String("category").Default("")
+			t.JSON("tags").Nullable()
+		}); err != nil {
+			return err
+		}
+		for i := 1; i <= 60; i++ {
+			if err := model.Create(ctx, &User{Name: fmt.Sprintf("Işıl %02d", i)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{Name: "2026_12_03_000006_add_topics", Run: func(ctx context.Context) error {
+		if err := schema.Create(ctx, "topics", func(t *schema.Blueprint) { t.ID(); t.String("name") }); err != nil {
+			return err
+		}
+		if err := schema.Create(ctx, "post_topic", func(t *schema.Blueprint) {
+			t.ForeignID("post_id")
+			t.ForeignID("topic_id")
+			t.Unique("post_id", "topic_id")
+		}); err != nil {
+			return err
+		}
+		for _, name := range []string{"Databases", "Design", "Releases"} {
+			if err := model.Create(ctx, &Topic{Name: name}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{Name: "2026_12_03_000007_add_publishing", Run: func(ctx context.Context) error {
+		return schema.Alter(ctx, "posts", func(t *schema.Blueprint) {
+			t.Boolean("featured").Default(false)
+			t.BigInteger("priority").Default(0)
+			t.String("visibility").Default("everyone")
+			t.String("layout").Default("narrow")
+			t.Date("publish_on").Nullable()
+			t.Timestamp("remind_at").Nullable()
+			t.String("code").Default("")
+			t.String("internal").Default("kept")
+		})
+	}},
+}
+
+func Options() laravel.Options {
+	return laravel.Options{
+		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
+		Migrations: Migrations,
+		Packages: []laravel.Package{&larakit.Panel{
+			Name: "Larakit", Path: "/admin",
+			Access:    func(*web.Request) bool { return true },
+			Plugins:   []*larakit.Plugin{stars.Plugin(average)},
+			Screens:   []larakit.Screen{Posts(), Topics()},
+			Dashboard: dashboard(),
+			Dates:     7,
+			User: func(*web.Request) *larakit.Visitor {
+				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}
+			},
+			UserMenu: []larakit.Link{
+				{Label: "Website", Href: "https://larakit.com", Icon: "globe"},
+				{Label: "Say thanks", Href: "/admin/api/plugins/stars/thanks", Icon: "heart", Post: true},
+				{Label: "Secret", Href: "/secret", Allow: func(context.Context) bool { return false }},
+			},
+			Links:         []larakit.Link{{Label: "Help", Href: "https://larakit.com", Icon: "help"}},
+			Notifications: notifications(),
+
+			Theme:  theme(),
+			Layout: larakit.Layout{Nav: os.Getenv("LARAKIT_NAV"), Topbar: os.Getenv("LARAKIT_TOPBAR"), Width: os.Getenv("LARAKIT_WIDTH"), Form: os.Getenv("LARAKIT_FORM")},
+		}},
+	}
+}
+
+// notifications keeps two lines in memory, the same for everyone. A real application has a table.
+func notifications() *larakit.Notifications {
+	start := time.Now()
+	var lock sync.Mutex
+	list := []larakit.Notification{
+		{ID: "2", Title: "Post 30 was published", Body: "Linus published it.", Icon: "check", Color: "success", Href: "#/posts", At: start},
+		{ID: "1", Title: "Welcome to Larakit", Icon: "star", At: start.Add(-24 * time.Hour), Read: true},
+	}
+	return &larakit.Notifications{
+		List: func(context.Context) ([]larakit.Notification, error) {
+			lock.Lock()
+			defer lock.Unlock()
+			return slices.Clone(list), nil
+		},
+		Read: func(_ context.Context, ids []string, all bool) error {
+			lock.Lock()
+			defer lock.Unlock()
+			for i := range list {
+				list[i].Read = list[i].Read || all || slices.Contains(ids, list[i].ID)
+			}
+			return nil
+		},
+		Poll: 30 * time.Second,
+	}
+}
+
+// theme lets you try looks without editing code: LARAKIT_PRESET=ocean LARAKIT_PRIMARY=#7c3aed LARAKIT_STYLESHEET=/css/panel.css.
+func theme() larakit.Theme {
+	t := larakit.Theme{Preset: os.Getenv("LARAKIT_PRESET")}
+	if c := os.Getenv("LARAKIT_PRIMARY"); c != "" {
+		t.Tokens = map[string]string{"primary": c}
+	}
+	if css := os.Getenv("LARAKIT_STYLESHEET"); css != "" {
+		t.Stylesheets = []string{css}
+	}
+	return t
+}

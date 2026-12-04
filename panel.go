@@ -1,0 +1,277 @@
+// Package larakit builds admin panels for Laravel Go applications.
+package larakit
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strings"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/routing"
+	"go.laravel.com/view"
+	"go.laravel.com/web"
+)
+
+//go:embed all:assets
+var assets embed.FS
+
+// Screen is a resource in a panel. [For] creates one.
+type Screen interface {
+	key() string
+	prepare() error
+	check(types map[string]bool) error
+	define(ctx context.Context) map[string]any
+	// bind gives the screen the panel's permission check.
+	bind(g gate)
+	// permissions lists what the screen lets people do.
+	permissions() []Permission
+	// visible says whether the visitor may see the screen at all.
+	visible(ctx context.Context) bool
+	icons() []string
+	routes(route *routing.Router, prefix string)
+}
+
+// Panel is a Laravel package that serves an admin panel.
+type Panel struct {
+	Name string
+	// Path is where the panel lives, such as "/admin".
+	Path string
+	// Access decides who may enter. It is required: a nil Access stops the
+	// application from starting, so that a panel is never open by accident.
+	Access  func(r *web.Request) bool
+	Screens []Screen
+	// Dashboard is the first page. Without widgets, the first screen is.
+	Dashboard []*Widget
+	// Dates puts a date filter on the dashboard, which starts with this many last days.
+	// Widgets read the choice with [Dates]. 0 is no filter.
+	Dates int
+	// Theme changes how the panel looks.
+	Theme Theme
+	theme Theme
+	// Layout changes how pages are arranged.
+	Layout Layout
+	layout Layout
+	// User says who is using the panel. With it, the topbar has a user menu. nil hides the menu.
+	User func(r *web.Request) *Visitor
+	// UserMenu has more lines for the user menu, such as a profile or logging out.
+	UserMenu []Link
+	// Links are buttons in the topbar.
+	Links []Link
+	// Notifications puts a bell in the topbar.
+	Notifications *Notifications
+	// Logo is a picture in place of the name, such as "/img/logo.svg". LogoDark is the one for dark mode.
+	Logo, LogoDark string
+	// Favicon is the picture in the browser's tab.
+	Favicon string
+	// Icons adds icons: a name and the path of an SVG line drawing, 24 by 24.
+	Icons map[string]string
+	// Can decides permissions by name, such as "posts.update" or "widget.overview". It
+	// comes before the rules in code: both must agree. nil gives every permission.
+	// [Panel.Permissions] lists the names.
+	Can func(ctx context.Context, permission string) bool
+	// Roles keeps roles and permissions in the database, in place of Can.
+	Roles *Roles
+	// Plugins add screens, widgets, looks and components.
+	Plugins     []*Plugin
+	screens     []Screen
+	widgets     []*Widget
+	permissions []Permission
+}
+
+var (
+	validPath = regexp.MustCompile(`^(/[a-z0-9-]+)+$`)
+	validName = regexp.MustCompile(`^[a-z0-9-]+$`)
+)
+
+// Check checks the panel. Registering a panel that fails this check stops the application.
+func (p *Panel) Check() error {
+	if p.Access == nil {
+		return errors.New("larakit: Panel.Access is required")
+	}
+	if !validPath.MatchString(p.Path) {
+		return fmt.Errorf("larakit: invalid panel path %q", p.Path)
+	}
+	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
+		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
+	}
+	types, presets, err := p.plugins()
+	if err != nil {
+		return err
+	}
+	p.screens, p.widgets = slices.Clone(p.Screens), slices.Clone(p.Dashboard)
+	for _, plugin := range p.Plugins {
+		p.screens = append(p.screens, plugin.Screens...)
+		p.widgets = append(p.widgets, plugin.Dashboard...)
+	}
+	if p.Dates < 0 || p.Dates > 366 {
+		return errors.New("larakit: Panel.Dates must be from 0 to 366")
+	}
+	theme, err := p.Theme.prepare(presets)
+	if err != nil {
+		return err
+	}
+	p.theme = theme
+	if p.layout, err = p.Layout.prepare(); err != nil {
+		return err
+	}
+	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true}
+	for _, s := range p.screens {
+		if !validName.MatchString(s.key()) || seen[s.key()] {
+			return fmt.Errorf("larakit: resource name %q is invalid, reserved or used twice", s.key())
+		}
+		seen[s.key()] = true
+		if err := errors.Join(s.prepare(), s.check(types)); err != nil {
+			return err
+		}
+	}
+	if err := p.checkBar(); err != nil {
+		return err
+	}
+	widgets := map[string]bool{}
+	for _, w := range p.widgets {
+		if w == nil || !validName.MatchString(w.name) || widgets[w.name] {
+			return errors.New("larakit: a dashboard widget needs a unique name of lowercase letters, digits and dashes")
+		}
+		widgets[w.name] = true
+		if err := w.prepare(types); err != nil {
+			return err
+		}
+	}
+	p.bindGate()
+	return nil
+}
+
+// Register installs the panel.
+func (p *Panel) Register(app *laravel.Registrar) error {
+	if err := p.Check(); err != nil {
+		return err
+	}
+	if p.Roles != nil {
+		// The tables of the roles come with them, so a panel without roles has none.
+		app.Migrations(rolesMigration)
+	}
+	for _, plugin := range p.Plugins {
+		if plugin.Files != nil {
+			namespace := "larakit-" + plugin.manifest.ID
+			app.Assets(namespace, plugin.Files)
+			files := &zipped{namespace: namespace, files: plugin.Files, cache: map[string]zippedFile{}}
+			app.Middleware(func(m *laravel.Middleware) { m.Global.Append(files) })
+		}
+		if plugin.Boot != nil {
+			if err := plugin.Boot(app); err != nil {
+				return fmt.Errorf("larakit: plugin %s: %w", plugin.manifest.ID, err)
+			}
+		}
+	}
+	files, err := fs.Sub(assets, "assets")
+	if err != nil {
+		return err
+	}
+	app.Assets("larakit", files)
+	small, err := newPacked(files)
+	if err != nil {
+		return err
+	}
+	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
+	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		if !p.Access(r) {
+			return web.Abort(403)
+		}
+		if p.Roles != nil {
+			// The permissions are read once, so a role that was taken counts from the next request.
+			r = r.WithContext(context.WithValue(r, givenKey{}, p.Roles.load(r)))
+		}
+		return next(r)
+	})
+	app.Web(func(route *routing.Router, _ *config.Config) {
+		route.Middleware(guard).Group(func(route *routing.Router) {
+			route.Get(p.Path, p.shell)
+			route.Get(p.Path+"/api/panel", p.define)
+			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
+			if n := p.Notifications; n != nil {
+				route.Get(p.Path+"/api/notifications", n.index)
+				route.Post(p.Path+"/api/notifications/read", n.read)
+			}
+			for _, s := range p.screens {
+				s.routes(route, p.Path)
+			}
+			for _, plugin := range p.Plugins {
+				if len(plugin.Pages) > 0 {
+					route.Get(p.Path+"/api/plugins/"+plugin.manifest.ID+"/pages/{page}", plugin.page)
+				}
+				if plugin.Routes != nil {
+					plugin.Routes(route, p.Path+"/api/plugins/"+plugin.manifest.ID)
+				}
+			}
+		})
+	})
+	return nil
+}
+
+// asset is the path of a file, with an id that changes when the file does. The host
+// is left out, so it can't be wrong behind a proxy.
+func asset(r *web.Request, namespace, name string) string {
+	url := view.VendorAsset(r, namespace, name)
+	return url[strings.Index(url, "/vendor/"):]
+}
+
+func (p *Panel) shell(r *web.Request) *web.Response {
+	icon := ""
+	if p.Favicon != "" {
+		icon = `<link rel="icon" href="` + html.EscapeString(p.Favicon) + `">`
+	}
+	return web.HTML(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+
+		html.EscapeString(p.Name)+`</title>`+icon+`<link rel="stylesheet" href="`+html.EscapeString(asset(r, "larakit", "style.css"))+`"></head><body><div id="larakit" data-path="`+
+		p.Path+`"></div><script type="module" src="`+html.EscapeString(asset(r, "larakit", "app.js"))+`"></script></body></html>`).WithHeader("Cache-Control", "no-cache")
+}
+
+func (p *Panel) define(r *web.Request) *web.Response {
+	resources := make([]map[string]any, 0, len(p.screens))
+	for _, s := range p.screens {
+		if s.visible(r) {
+			resources = append(resources, s.define(r))
+		}
+	}
+	dashboard := []map[string]any{}
+	for _, w := range p.widgets {
+		if w.allowed(r) {
+			dashboard = append(dashboard, w.define())
+		}
+	}
+	plugins := make([]map[string]any, 0, len(p.Plugins))
+	pages := []map[string]any{}
+	for _, plugin := range p.Plugins {
+		m := plugin.manifest
+		for _, page := range plugin.Pages {
+			if page.allowed(r) {
+				pages = append(pages, map[string]any{"type": m.ID + "/" + page.name, "label": page.label, "icon": page.icon, "group": page.group})
+			}
+		}
+		urls := map[string]string{}
+		for _, file := range []string{m.Script, m.Style} {
+			if file != "" {
+				urls[file] = asset(r, "larakit-"+m.ID, file)
+			}
+		}
+		plugins = append(plugins, map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)})
+	}
+	var user any
+	if p.User != nil {
+		if v := p.User(r); v != nil {
+			user = v
+		}
+	}
+	icons := p.Icons
+	if icons == nil {
+		icons = map[string]string{}
+	}
+	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "user": user, "userMenu": defineLinks(r, p.UserMenu), "links": defineLinks(r, p.Links),
+		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
+}

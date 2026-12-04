@@ -1,0 +1,422 @@
+package larakit
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/web"
+)
+
+// Choice is one option of a select. Value is text, a whole number, true or false, and the form sends it as it is.
+type Choice struct {
+	Value any    `json:"value"`
+	Label string `json:"label"`
+	// Group is the heading above the option.
+	Group string `json:"group,omitzero"`
+	// Description is small text below the label.
+	Description string `json:"description,omitzero"`
+	Disabled    bool   `json:"disabled,omitzero"`
+}
+
+// Choosing is how a select works. The methods of [Field] set it.
+type Choosing struct {
+	Multiple    bool   `json:"multiple,omitzero"`
+	Searchable  bool   `json:"searchable,omitzero"`
+	Native      bool   `json:"native,omitzero"`
+	Clearable   bool   `json:"clearable,omitzero"`
+	Remote      bool   `json:"remote,omitzero"`
+	MaxItems    int    `json:"maxItems,omitzero"`
+	Placeholder string `json:"placeholder,omitzero"`
+	// New is the form that adds an option, set by [Field.Creating].
+	New *creating `json:"create,omitzero"`
+}
+
+type creating struct {
+	Fields []Field `json:"fields"`
+	save   func(r *web.Request) (Choice, error)
+	allow  func(ctx context.Context) bool
+}
+
+const (
+	choicesShown = 50
+	choicesAsked = 200
+)
+
+type choices struct {
+	check  func() error
+	search func(ctx context.Context, text string) ([]Choice, error)
+	find   func(ctx context.Context, values []string) ([]Choice, error)
+}
+
+// Select lets users choose one of a few texts. For labels, groups and more, use [Field.Choices].
+func Select(key, label string, options ...string) Field {
+	f := Field{Key: key, Label: label, Type: "select"}
+	for _, o := range options {
+		f.Options = append(f.Options, Choice{Value: o, Label: o})
+	}
+	return f
+}
+
+// SelectSearch asks the server while the user types. search finds choices for a text, which is
+// empty at first, and find the choices with these values. Both decide what this user may see.
+func SelectSearch(key, label string, search func(ctx context.Context, text string) ([]Choice, error), find func(ctx context.Context, values []string) ([]Choice, error)) Field {
+	f := Field{Key: key, Label: label, Type: "select", Choosing: Choosing{Searchable: true, Remote: true}}
+	f.from = &choices{search: search, find: find, check: func() error {
+		if search == nil || find == nil {
+			return fmt.Errorf("larakit: field %s needs a function to search and one to find", key)
+		}
+		return nil
+	}}
+	return f
+}
+
+// SelectFrom chooses a record of another model, such as the author of a post, and searches its
+// column as the user types. query limits the records, nil is all of them.
+// The form's Rules must still check the value.
+func SelectFrom[T any](key, label, column string, query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) Field {
+	var read path
+	var at place
+	var id reflect.StructField
+	start := func(ctx context.Context) *model.Builder[T] {
+		q := model.Query[T]()
+		if query != nil {
+			q = query(ctx, q)
+		}
+		return q
+	}
+	list := func(items []T) []Choice {
+		out := make([]Choice, 0, len(items))
+		for i, key := range model.Keys(items) {
+			out = append(out, Choice{Value: key, Label: fmt.Sprint(read.read(&items[i]))})
+		}
+		return out
+	}
+	f := SelectSearch(key, label, func(ctx context.Context, text string) ([]Choice, error) {
+		q := start(ctx)
+		if text != "" {
+			quote := db.From(ctx).Dialect().Quote
+			q = q.WhereGroup(func(g *model.Builder[T]) *model.Builder[T] { return search(g, at, quote, like(text)) })
+		}
+		items, err := order(q, at, false).OrderBy(columnName(id)).Limit(choicesShown + 1).Get(ctx)
+		return list(items), err
+	}, func(ctx context.Context, values []string) ([]Choice, error) {
+		items, err := start(ctx).FindMany(ctx, keysOf(reflect.TypeFor[T](), values))
+		return list(items), err
+	})
+	f.from.check = func() error {
+		t := reflect.TypeFor[T]()
+		var errs [3]error
+		read, errs[0] = resolve(t, column)
+		if errs[0] == nil {
+			at, errs[1] = locate(t, column)
+			if errs[1] == nil && (!at.text || len(at.hops) > 0) {
+				errs[1] = fmt.Errorf("larakit: field %s: %q is not a text column of its own", key, column)
+			}
+		}
+		id, errs[2] = model.KeyField(t)
+		return errors.Join(errs[:]...)
+	}
+	return f
+}
+
+// SelectMany chooses records of a belongs_to_many relationship, such as the tags of a post. key is
+// the relationship's name. fill sets the relationship's models, with [Related], and Larakit links
+// exactly these:
+//
+//	func fill(in PostInput, p *Post) { p.Tags = larakit.Related[Tag](in.Tags) }
+//
+// The form's Rules must still check the keys.
+func SelectMany[T any](key, label, column string, query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) Field {
+	f := SelectFrom(key, label, column, query).Multiple()
+	f.linked = func(v any) []any {
+		items, _ := v.([]T)
+		// In order, so that the version does not depend on how the database sorts.
+		keys := model.Keys(items)
+		slices.SortFunc(keys, func(a, b any) int {
+			if x, y := reflect.ValueOf(a), reflect.ValueOf(b); x.CanInt() && y.CanInt() {
+				return cmp.Compare(x.Int(), y.Int())
+			}
+			return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b))
+		})
+		return append([]any{}, keys...)
+	}
+	f.holds = reflect.TypeFor[[]T]()
+	return f
+}
+
+// Related makes models that have nothing but a key, for the fill of a form with [SelectMany].
+func Related[T, K any](keys []K) []T {
+	field, err := model.KeyField(reflect.TypeFor[T]())
+	if err != nil {
+		panic(err)
+	}
+	items := make([]T, len(keys))
+	for i, key := range keys {
+		at := reflect.ValueOf(&items[i]).Elem().FieldByIndex(field.Index)
+		at.Set(reflect.ValueOf(key).Convert(at.Type()))
+	}
+	return items
+}
+
+// checkLinked checks that a SelectMany names a relationship of t that Larakit can write.
+func (f Field) checkLinked(t reflect.Type) error {
+	if f.linked == nil {
+		return nil
+	}
+	for at := range t.Fields() {
+		if columnName(at) != f.Key {
+			continue
+		}
+		kind, _, _ := strings.Cut(at.Tag.Get("model"), ",")
+		if !slices.Contains([]string{"belongs_to_many", "morph_to_many", "morphed_by_many"}, kind) || at.Type != f.holds {
+			return fmt.Errorf("larakit: field %s: %s is not a belongs_to_many relationship that holds %s", f.Key, at.Name, f.holds)
+		}
+	}
+	if !f.Choosing.Multiple {
+		return fmt.Errorf("larakit: field %s chooses several records", f.Key)
+	}
+	return nil
+}
+
+// links are the relationships that the form writes.
+func (s *Resource[T]) links() []string {
+	var names []string
+	for _, f := range s.fields {
+		if f.linked != nil {
+			names = append(names, f.Key)
+		}
+	}
+	return names
+}
+
+func (s *Resource[T]) loadLinks(ctx context.Context, m *T) error {
+	if names := s.links(); len(names) > 0 {
+		return model.Load(ctx, m, names...)
+	}
+	return nil
+}
+
+// saveLinks links m to exactly the records that its relationships hold.
+func (s *Resource[T]) saveLinks(ctx context.Context, m *T) error {
+	for _, f := range s.fields {
+		if f.linked == nil {
+			continue
+		}
+		key, err := model.KeyField(f.holds.Elem())
+		if err != nil {
+			return err
+		}
+		keys := f.linked(f.path.read(m))
+		switch key.Type.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			numbers := make([]int64, len(keys))
+			for i, k := range keys {
+				numbers[i] = reflect.ValueOf(k).Int()
+			}
+			_, err = model.Sync(ctx, m, f.Key, numbers)
+		default:
+			texts := make([]string, len(keys))
+			for i, k := range keys {
+				texts[i] = fmt.Sprint(k)
+			}
+			_, err = model.Sync(ctx, m, f.Key, texts)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Creating lets users add an option that is not there yet, without leaving the form. In is
+// validated by its Rules, then save stores it and gives back the new option.
+func (f Field) Creating[In any](save func(ctx context.Context, in In) (Choice, error), fields ...Field) Field {
+	n := f.Choosing.New.copy()
+	n.Fields = fields
+	n.save = func(r *web.Request) (Choice, error) {
+		in, err := r.Validate[In]()
+		if err != nil {
+			return Choice{}, err
+		}
+		return save(r, in)
+	}
+	f.Choosing.New = n
+	return f
+}
+
+// AllowCreating decides who may add an option. The default is everyone in the panel.
+func (f Field) AllowCreating(allow func(ctx context.Context) bool) Field {
+	n := f.Choosing.New.copy()
+	n.allow = allow
+	f.Choosing.New = n
+	return f
+}
+
+func (c *creating) copy() *creating {
+	if c == nil {
+		return &creating{}
+	}
+	own := *c
+	return &own
+}
+
+func (c *creating) allowed(ctx context.Context) bool {
+	return c != nil && (c.allow == nil || c.allow(ctx))
+}
+
+func (c *creating) check(key string) error {
+	if len(c.Fields) == 0 || c.save == nil {
+		return fmt.Errorf("larakit: field %s: a new option needs Creating with fields", key)
+	}
+	seen := map[string]bool{}
+	for _, f := range c.Fields {
+		if f.from != nil || f.Choosing.New != nil || f.linked != nil {
+			return fmt.Errorf("larakit: field %s: %s of a new option can't get its own choices from the server", key, f.Key)
+		}
+		if f.Key == "" || seen[f.Key] {
+			return fmt.Errorf("larakit: field %s: the fields of a new option need a key of their own", key)
+		}
+		seen[f.Key] = true
+		if err := errors.Join(f.checkChoices(), f.checkLook()); err != nil {
+			return err
+		}
+		if f.see != nil || f.change != nil || f.HiddenIn != nil || f.DisabledIn != nil {
+			return fmt.Errorf("larakit: field %s: %s of a new option is always shown", key, f.Key)
+		}
+	}
+	return nil
+}
+
+func (s *Resource[T]) addChoice(r *web.Request) *web.Response {
+	name := r.PathValue("field")
+	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == name && f.Choosing.New != nil })
+	if i < 0 {
+		return web.Abort(404)
+	}
+	n := s.fields[i].Choosing.New
+	// Adding an option writes a record, so it needs a form that this visitor may send.
+	writes := s.read != nil && (s.gate.allows(r, s.name+".create") || s.gate.allows(r, s.name+".update"))
+	if !writes || !n.allowed(r) || (!s.fields[i].open(r, Create) && !s.fields[i].open(r, Edit)) {
+		return web.Abort(403)
+	}
+	c, err := n.save(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.Created(map[string]any{"option": c})
+}
+
+// Choices sets the options of a select, in order.
+func (f Field) Choices(c ...Choice) Field { f.Options = c; return f }
+
+// Searchable puts a search box in a select.
+func (f Field) Searchable() Field { f.Choosing.Searchable = true; return f }
+
+// Multiple lets users choose several options. The value is a list.
+func (f Field) Multiple() Field { f.Choosing.Multiple = true; return f }
+
+// MaxItems limits how many options users can choose. The form's Rules must still check it.
+func (f Field) MaxItems(n int) Field { f.Choosing.MaxItems = n; return f }
+
+// Clearable lets users choose nothing again.
+func (f Field) Clearable() Field { f.Choosing.Clearable = true; return f }
+
+// Native uses the browser's own select, which suits a short list on a phone.
+func (f Field) Native() Field { f.Choosing.Native = true; return f }
+
+func (f Field) checkChoices() error {
+	c := f.Choosing
+	if !hasOptions(f.Type) {
+		if c != (Choosing{}) || f.Options != nil {
+			return fmt.Errorf("larakit: field %s is not a select, so it has no choices", f.Key)
+		}
+		return nil
+	}
+	if f.Type != "select" && (c.Native || c.Clearable || c.New != nil) {
+		return fmt.Errorf("larakit: field %s: only a select can be native or clearable, or add options", f.Key)
+	}
+	if f.Type != "checkboxes" && f.Type != "select" && (f.from != nil || c.Searchable) {
+		return fmt.Errorf("larakit: field %s has its own list, without search", f.Key)
+	}
+	if c.Multiple != (f.Type == "checkboxes") && (f.Type == "checkboxes" || f.Type == "radio") {
+		return fmt.Errorf("larakit: field %s: a radio has one value, a checkbox list several", f.Key)
+	}
+	if c.Native && (c.Multiple || c.Searchable) {
+		return fmt.Errorf("larakit: field %s: the browser's own select can't search or choose several", f.Key)
+	}
+	if c.MaxItems < 0 || (c.MaxItems > 0 && !c.Multiple) {
+		return fmt.Errorf("larakit: field %s: MaxItems needs Multiple", f.Key)
+	}
+	if f.from != nil {
+		if f.Options != nil {
+			return fmt.Errorf("larakit: field %s gets its choices from the server, so it has no list", f.Key)
+		}
+		errs := []error{f.from.check()}
+		if c.New != nil {
+			errs = append(errs, c.New.check(f.Key))
+		}
+		return errors.Join(errs...)
+	}
+	if c.New != nil {
+		return fmt.Errorf("larakit: field %s: only a select that asks the server can add options", f.Key)
+	}
+	seen := map[string]bool{}
+	for _, o := range f.Options {
+		v := fmt.Sprint(o.Value)
+		switch reflect.ValueOf(o.Value).Kind() {
+		case reflect.String, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		default:
+			return fmt.Errorf("larakit: field %s: a choice must be text, a whole number, true or false", f.Key)
+		}
+		if v == "" || o.Label == "" || seen[v] {
+			return fmt.Errorf("larakit: field %s: choice %q needs a label and a value of its own", f.Key, v)
+		}
+		seen[v] = true
+	}
+	return nil
+}
+
+func (s *Resource[T]) choose(r *web.Request) *web.Response {
+	name := r.PathValue("field")
+	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == name && f.from != nil })
+	if i < 0 {
+		return web.Abort(404)
+	}
+	if !s.fields[i].seen(r, Create) && !s.fields[i].seen(r, Edit) {
+		return web.Abort(403)
+	}
+	return answer(r, s.fields[i].from)
+}
+
+// answer gives the choices that a select asks for.
+func answer(r *web.Request, from *choices) *web.Response {
+	q := r.URL.Query()
+	var list []Choice
+	var err error
+	if values := q["value"]; len(values) > choicesAsked {
+		return web.Invalid("value", "These are too many values.")
+	} else if len(values) > 0 {
+		list, err = from.find(r, values)
+	} else {
+		list, err = from.search(r, strings.TrimSpace(q.Get("search")))
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	more := !q.Has("value") && len(list) > choicesShown
+	if more {
+		list = list[:choicesShown]
+	}
+	return web.JSON(map[string]any{"options": append([]Choice{}, list...), "more": more})
+}
+
+func like(text string) string {
+	return "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(text) + "%"
+}

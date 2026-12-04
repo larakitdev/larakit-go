@@ -1,0 +1,174 @@
+package larakit
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"regexp"
+	"slices"
+)
+
+// Look is how a column shows its value. The methods of [Column] set it.
+type Look struct {
+	Format      string            `json:"format,omitzero"`
+	Decimals    int               `json:"decimals,omitzero"`
+	Currency    string            `json:"currency,omitzero"`
+	Prefix      string            `json:"prefix,omitzero"`
+	Suffix      string            `json:"suffix,omitzero"`
+	Limit       int               `json:"limit,omitzero"`
+	Align       string            `json:"align,omitzero"`
+	NoWrap      bool              `json:"noWrap,omitzero"`
+	Copyable    bool              `json:"copyable,omitzero"`
+	Description bool              `json:"description,omitzero"`
+	Toggleable  bool              `json:"toggleable,omitzero"`
+	Hidden      bool              `json:"hidden,omitzero"`
+	Round       bool              `json:"round,omitzero"`
+	Size        int               `json:"size,omitzero"`
+	Tooltip     string            `json:"tooltip,omitzero"`
+	Placeholder string            `json:"placeholder,omitzero"`
+	Colors      map[string]string `json:"colors,omitempty"`
+}
+
+var (
+	tones    = []string{"gray", "primary", "info", "success", "warning", "danger"}
+	currency = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+// Bool shows a column as a check or a cross.
+func Bool(key, label string) Column { return Column{Key: key, Label: label, Type: "boolean"} }
+
+// Image shows a column that holds the address of a picture.
+func Image(key, label string) Column { return Column{Key: key, Label: label, Type: "image"} }
+
+// Color shows a column that holds a CSS color, such as "#bef264".
+func Color(key, label string) Column { return Column{Key: key, Label: label, Type: "color"} }
+
+// Date shows a time as a date, in the visitor's language and time zone.
+func (c Column) Date() Column { c.Look.Format = "date"; return c }
+
+// DateTime shows a time as a date and a time of day.
+func (c Column) DateTime() Column { c.Look.Format = "datetime"; return c }
+
+// Time shows the time of day.
+func (c Column) Time() Column { c.Look.Format = "time"; return c }
+
+// Since shows how long ago a time was, such as "3 days ago".
+func (c Column) Since() Column { c.Look.Format = "since"; return c }
+
+// Number shows a number in the visitor's language with this many decimals.
+func (c Column) Number(decimals int) Column {
+	c.Look.Format, c.Look.Decimals = "number", decimals
+	return c
+}
+
+// Money shows an amount in a currency, such as "EUR".
+func (c Column) Money(currency string) Column {
+	c.Look.Format, c.Look.Currency = "money", currency
+	return c
+}
+
+// Prefix is shown before a value.
+func (c Column) Prefix(text string) Column { c.Look.Prefix = text; return c }
+
+// Suffix is shown after a value.
+func (c Column) Suffix(text string) Column { c.Look.Suffix = text; return c }
+
+// Limit cuts a text after n letters. The whole text is in its tooltip.
+func (c Column) Limit(n int) Column { c.Look.Limit = n; return c }
+
+// Center puts the column in the middle.
+func (c Column) Center() Column { c.Look.Align = "center"; return c }
+
+// End puts the column at the end, which suits numbers.
+func (c Column) End() Column { c.Look.Align = "end"; return c }
+
+// NoWrap keeps a value on one line.
+func (c Column) NoWrap() Column { c.Look.NoWrap = true; return c }
+
+// Copyable copies the value when a user clicks it.
+func (c Column) Copyable() Column { c.Look.Copyable = true; return c }
+
+// Description shows another column of the model in small text below the value.
+func (c Column) Description(key string) Column {
+	c.Look.Description, c.below = true, key
+	return c
+}
+
+// Toggleable lets users hide the column.
+func (c Column) Toggleable() Column { c.Look.Toggleable = true; return c }
+
+// Hidden hides the column until a user shows it.
+func (c Column) Hidden() Column { c.Look.Toggleable, c.Look.Hidden = true, true; return c }
+
+// Tooltip is shown when the mouse is on the value.
+func (c Column) Tooltip(text string) Column { c.Look.Tooltip = text; return c }
+
+// Placeholder is shown when there is no value.
+func (c Column) Placeholder(text string) Column { c.Look.Placeholder = text; return c }
+
+// Colors sets a badge's color for each value: gray, primary, info, success, warning or danger.
+func (c Column) Colors(colors map[string]string) Column { c.Look.Colors = maps.Clone(colors); return c }
+
+// Round shows a picture as a circle.
+func (c Column) Round() Column { c.Look.Round = true; return c }
+
+// Size is the height of a picture in pixels.
+func (c Column) Size(pixels int) Column { c.Look.Size = pixels; return c }
+
+func (c *Column) prepare(t reflect.Type) (err error) {
+	if c.path, err = resolve(t, c.Key); err != nil {
+		return err
+	}
+	if c.below != "" {
+		if c.under, err = resolve(t, c.below); err != nil {
+			return err
+		}
+	}
+	l := c.Look
+	bad := func(problem string) error { return fmt.Errorf("larakit: column %s: %s", c.Key, problem) }
+	var errs []error
+	if l.Format == "money" && !currency.MatchString(l.Currency) {
+		errs = append(errs, bad("a currency has three capital letters, such as EUR"))
+	}
+	if l.Decimals < 0 || l.Decimals > 20 {
+		errs = append(errs, bad("the decimals must be from 0 to 20"))
+	}
+	if l.Limit < 0 || l.Size < 0 || l.Size > 1000 {
+		errs = append(errs, bad("a limit or size can't be negative or over 1000 pixels"))
+	}
+	if (l.Round || l.Size > 0) && c.Type != "image" {
+		errs = append(errs, bad("only a picture can be round or have a size"))
+	}
+	if l.Format != "" && c.Type != "text" && c.Type != "badge" {
+		errs = append(errs, bad("only a text or a badge has a format"))
+	}
+	if l.Colors != nil && c.Type != "badge" {
+		errs = append(errs, bad("only a badge has colors"))
+	}
+	for _, color := range l.Colors {
+		if !slices.Contains(tones, color) {
+			errs = append(errs, bad(fmt.Sprintf("there is no color %q", color)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// relations are the relationships that the column reads.
+func (c Column) relations() []string {
+	var names []string
+	for _, key := range []string{c.Key, c.below} {
+		if name := parent(key); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// put adds what the column shows of m to cells.
+func (c Column) put(cells map[string]any, m any) {
+	cells[c.Key] = c.path.read(m)
+	if c.below != "" {
+		cells[c.Key+":description"] = c.under.read(m)
+	}
+}
