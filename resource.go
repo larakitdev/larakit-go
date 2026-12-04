@@ -86,6 +86,7 @@ type Resource[T any] struct {
 	size        int
 	table       tableLook
 	viewable    bool
+	global      bool
 	deletable   bool
 	mayDelete   func(ctx context.Context, m *T) bool
 	items       []Item
@@ -175,6 +176,10 @@ func (s *Resource[T]) DefaultPerPage(size int) *Resource[T] { s.size = size; ret
 // Viewable gives every row a button that shows the record in its form, read only.
 // Visitors who may change it can go on to edit it.
 func (s *Resource[T]) Viewable() *Resource[T] { s.viewable = true; return s }
+
+// GloballySearchable lets the panel's search box find the screen's records, by its searchable
+// columns. The first of them is the result's title, the others are below it.
+func (s *Resource[T]) GloballySearchable() *Resource[T] { s.global = true; return s }
 
 // Striped gives every second row a background.
 func (s *Resource[T]) Striped() *Resource[T] { s.table.Striped = true; return s }
@@ -379,6 +384,9 @@ func (s *Resource[T]) prepare() error {
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
 	}
 	errs = append(errs, s.checkForm())
+	if s.global && !slices.ContainsFunc(s.columns, func(c Column) bool { return c.CanSearch }) {
+		errs = append(errs, fmt.Errorf("larakit: %s is globally searchable, so it needs a searchable column", s.name))
+	}
 	if s.viewable && len(s.fields) == 0 {
 		errs = append(errs, fmt.Errorf("larakit: %s is viewable, so it needs a form", s.name))
 	}
@@ -473,11 +481,15 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	for _, f := range s.filters {
 		filters = append(filters, f.field)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx), "view": s.viewable,
 		"columns": append([]Column{}, s.columns...), "fields": s.formFields(ctx), "form": s.formLayout(), "actions": actions,
 		"filters": filters, "bulk": bulk, "headerActions": s.headerInfo(ctx), "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.table,
 	}
+	if s.global {
+		out["globalSearch"] = true
+	}
+	return out
 }
 
 func (s *Resource[T]) can(ctx context.Context, m *T) map[string]any {
@@ -497,6 +509,52 @@ func (s *Resource[T]) can(ctx context.Context, m *T) map[string]any {
 }
 
 func id[T any](m *T) string { return fmt.Sprint(model.Keys([]T{*m})[0]) }
+
+// found is how many records of a screen the panel's search shows.
+const found = 5
+
+// lookup finds a few records for the panel's search, newest first. It is nil when the screen is
+// not searched or the visitor may not see it.
+func (s *Resource[T]) lookup(r *web.Request, text string) (map[string]any, error) {
+	if !s.global || !s.visible(r) {
+		return nil, nil
+	}
+	pattern, quote := like(text), db.From(r).Dialect().Quote
+	b := s.start(r).WhereGroup(func(g *model.Builder[T]) *model.Builder[T] {
+		for _, c := range s.columns {
+			if c.CanSearch {
+				g = search(g, c.place, quote, pattern)
+			}
+		}
+		return g
+	})
+	items, err := b.OrderByDesc(s.keyColumn()).Limit(found).Get(r)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]map[string]any, 0, len(items))
+	for i := range items {
+		m := &items[i]
+		if !s.canViewRecord(r, m) {
+			continue
+		}
+		cells := map[string]any{}
+		var said []string
+		for _, c := range s.columns {
+			if c.CanSearch {
+				c.put(cells, m)
+				if v := cells[c.Key]; v != nil && fmt.Sprint(v) != "" {
+					said = append(said, fmt.Sprint(v))
+				}
+			}
+		}
+		if len(said) == 0 {
+			said = []string{"#" + id(m)}
+		}
+		results = append(results, map[string]any{"id": id(m), "title": said[0], "details": said[1:]})
+	}
+	return map[string]any{"screen": s.name, "label": s.label, "results": results}, nil
+}
 
 func (s *Resource[T]) index(r *web.Request) *web.Response {
 	q := r.URL.Query()

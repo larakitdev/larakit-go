@@ -37,7 +37,7 @@ func Options() laravel.Options {
 				return &larakit.Visitor{Name: "Demo Admin", Detail: "admin@shop.test"}
 			},
 			Links:  []larakit.Link{{Label: "Larakit on GitHub", Href: "https://github.com/larakitdev/larakit", Icon: "code"}},
-			Layout: larakit.Layout{Form: cmp.Or(os.Getenv("LARAKIT_FORM"), "page")},
+			Layout: larakit.Layout{Form: cmp.Or(os.Getenv("LARAKIT_FORM"), "page"), Groups: "collapsible"},
 		}},
 	}
 }

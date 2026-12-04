@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -37,6 +38,8 @@ type Screen interface {
 	visible(ctx context.Context) bool
 	icons() []string
 	routes(route *routing.Router, prefix string)
+	// lookup finds a few records for the panel's search. It is nil when the screen is not searched.
+	lookup(r *web.Request, text string) (map[string]any, error)
 }
 
 // DefaultCSP is the policy of the panel's page: only its own scripts, and nothing may frame it.
@@ -234,6 +237,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route.Middleware(guard).Group(func(route *routing.Router) {
 			route.Get(p.Path, p.shell)
 			route.Get(p.Path+"/api/panel", p.define)
+			route.Get(p.Path+"/api/search", p.search)
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
 			if n := p.Notifications; n != nil {
 				route.Get(p.Path+"/api/notifications", n.index)
@@ -253,6 +257,28 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		})
 	})
 	return nil
+}
+
+// search finds records of every screen that may be searched, for the box at the top.
+func (p *Panel) search(r *web.Request) *web.Response {
+	text := strings.TrimSpace(r.URL.Query().Get("q"))
+	groups := []map[string]any{}
+	if utf8.RuneCountInString(text) < 2 {
+		return web.JSON(map[string]any{"groups": groups})
+	}
+	if utf8.RuneCountInString(text) > 100 {
+		return web.Invalid("q", "Search for 100 letters at most.")
+	}
+	for _, s := range p.screens {
+		group, err := s.lookup(r, text)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if group != nil && len(group["results"].([]map[string]any)) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	return web.JSON(map[string]any{"groups": groups})
 }
 
 // asset is the path of a file, with an id that changes when the file does. The host

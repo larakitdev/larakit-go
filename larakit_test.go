@@ -248,3 +248,47 @@ func TestFilesHaveVersionedAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalSearch(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel)
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				p.Screens[i] = posts.GloballySearchable()
+			}
+		}
+	})
+	if got := dig(c.GetJSON("/admin/api/panel").AssertOK().JSON[any](), "resources.0.globalSearch"); got != true {
+		t.Errorf("globalSearch = %v", got)
+	}
+	body := c.GetJSON("/admin/api/search?q=post%2007").AssertOK().JSON[any]()
+	for path, want := range map[string]any{"groups.0.screen": "posts", "groups.0.label": "Posts", "groups.0.results.0.title": "Post 07"} {
+		if got := dig(body, path); got != want {
+			t.Errorf("%s = %v, want %v", path, got, want)
+		}
+	}
+	// A record the visitor may not see is not found either.
+	hidden := client(t, func(o *laravel.Options) {
+		p := o.Packages[0].(*larakit.Panel)
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				p.Screens[i] = posts.GloballySearchable().AllowViewRecord(func(_ context.Context, p *app.Post) bool { return p.Title != "Post 07" })
+			}
+		}
+	})
+	if got := dig(hidden.GetJSON("/admin/api/search?q=post%2007").AssertOK().JSON[any](), "groups.0"); got != nil {
+		t.Errorf("found a hidden post: %v", got)
+	}
+	if got := dig(c.GetJSON("/admin/api/search?q=p").AssertOK().JSON[any](), "groups.0"); got != nil {
+		t.Errorf("one letter found %v", got)
+	}
+	c.GetJSON("/admin/api/search?q=" + strings.Repeat("a", 101)).AssertStatus(422)
+}
+
+func TestGlobalSearchNeedsASearchableColumn(t *testing.T) {
+	p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
+		Screens: []larakit.Screen{larakit.For[app.Post]("posts", "Posts").Columns(larakit.Text("title", "Title")).GloballySearchable()}}
+	if err := p.Register(nil); err == nil || !strings.Contains(err.Error(), "needs a searchable column") {
+		t.Errorf("got %v", err)
+	}
+}

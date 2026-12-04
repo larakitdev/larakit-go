@@ -23,11 +23,17 @@ func TestEveryAddressAsksCan(t *testing.T) {
 	var mu sync.Mutex
 	asked := map[string]bool{}
 	c := client(t, func(o *laravel.Options) {
-		o.Packages[0].(*larakit.Panel).Can = func(_ context.Context, name string) bool {
+		p := o.Packages[0].(*larakit.Panel)
+		p.Can = func(_ context.Context, name string) bool {
 			mu.Lock()
 			defer mu.Unlock()
 			asked[name] = true
 			return false
+		}
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				p.Screens[i] = posts.GloballySearchable()
+			}
 		}
 	})
 	var routes []struct {
@@ -41,8 +47,8 @@ func TestEveryAddressAsksCan(t *testing.T) {
 	checked := 0
 	for _, r := range routes {
 		switch {
-		case r.URI == "/admin", r.URI == "/admin/api/panel":
-			continue // the page itself, and the definition, which is checked below
+		case r.URI == "/admin", r.URI == "/admin/api/panel", r.URI == "/admin/api/search":
+			continue // the page itself, the definition and the search, which are checked below
 		case strings.HasPrefix(r.URI, "/admin/api/plugins/") && !strings.Contains(r.URI, "/pages/"):
 			continue // a plugin's own requests check for themselves
 		}
@@ -73,6 +79,13 @@ func TestEveryAddressAsksCan(t *testing.T) {
 		AssertJSONPath("dashboard", []any{}).
 		AssertJSONPath("pages", []any{}).
 		AssertJSONPath("notifications", nil)
+	// The search asks each screen, and finds nothing on a screen the visitor may not see.
+	clear(asked)
+	c.GetJSON("/admin/api/search?q=post").AssertOK().AssertJSONPath("groups", []any{})
+	if !asked["posts.view"] {
+		t.Errorf("the search did not ask Can: %v", asked)
+	}
+	c.GetJSON("/admin/api/panel").AssertOK()
 	if !asked["posts.view"] || !asked["widget.overview"] {
 		t.Errorf("Can was asked only about %v", asked)
 	}

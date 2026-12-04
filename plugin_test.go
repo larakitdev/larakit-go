@@ -87,6 +87,7 @@ func TestPluginsAreChecked(t *testing.T) {
 		"nav":             {Layout: larakit.Layout{Nav: "bottom"}},
 		"width":           {Layout: larakit.Layout{Width: "10px"}},
 		"form":            {Layout: larakit.Layout{Form: "modal"}},
+		"groups":          {Layout: larakit.Layout{Groups: "folded"}},
 		"no plugin":       {Screens: []larakit.Screen{app.Posts()}},
 		"other preset":    {Theme: larakit.Theme{Preset: "stars/night"}},
 		"unknown widget": {Plugins: []*larakit.Plugin{star()}, Dashboard: []*larakit.Widget{larakit.CustomWidget("stars/stars", "a", "",

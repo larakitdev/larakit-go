@@ -18,6 +18,9 @@ type Layout struct {
 	// Form is "dialog" (default), in the middle of the page, "drawer", at its side, or "page": each
 	// record has pages of its own to create, view and edit it, with addresses that can be shared.
 	Form string `json:"form"`
+	// Groups is "fixed" (default) or "collapsible": a click on a heading of the side menu folds its
+	// group away, and the browser remembers it.
+	Groups string `json:"groups"`
 }
 
 // Parts are what a plugin's script can replace. They are part of the protocol.
@@ -33,6 +36,7 @@ func (l Layout) prepare() (Layout, error) {
 		{"topbar", &l.Topbar, []string{"on", "off"}},
 		{"width", &l.Width, []string{"full", "narrow"}},
 		{"form", &l.Form, []string{"dialog", "drawer", "page"}},
+		{"groups", &l.Groups, []string{"fixed", "collapsible"}},
 	} {
 		if *o.value == "" {
 			*o.value = o.known[0]

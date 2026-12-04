@@ -11,7 +11,7 @@ import (
 )
 
 func Orders() *larakit.Resource[Order] {
-	return larakit.For[Order]("orders", "Orders").Icon("cart").Group("Shop").
+	return larakit.For[Order]("orders", "Orders").Icon("cart").Group("Shop").GloballySearchable().
 		Columns(
 			larakit.Text("number", "Order").Sortable().Searchable().Copyable().NoWrap(),
 			larakit.Text("customer.name", "Customer").Searchable().Description("customer.email"),
@@ -79,7 +79,7 @@ func fillOrder(in OrderInput, o *Order) {
 }
 
 func Products() *larakit.Resource[Product] {
-	return larakit.For[Product]("products", "Products").Icon("package").Group("Shop").
+	return larakit.For[Product]("products", "Products").Icon("package").Group("Shop").GloballySearchable().
 		Columns(
 			larakit.Image("image", "").Size(36),
 			larakit.Text("name", "Name").Sortable().Searchable().Description("sku"),
@@ -144,7 +144,7 @@ func Categories() *larakit.Resource[Category] {
 }
 
 func Customers() *larakit.Resource[Customer] {
-	return larakit.For[Customer]("customers", "Customers").Icon("users").Group("People").
+	return larakit.For[Customer]("customers", "Customers").Icon("users").Group("People").GloballySearchable().
 		Columns(
 			larakit.Text("name", "Name").Sortable().Searchable().Description("email"),
 			larakit.Text("email", "Email").Searchable().Copyable().Hidden(),
