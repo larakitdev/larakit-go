@@ -232,6 +232,7 @@ func Posts() *larakit.Resource[Post] {
 		HeaderActions(larakit.HeaderAsk("hello", "Say hello", func(_ context.Context, in NoteInput) (string, error) {
 			return "Hello, " + in.Text + ".", nil
 		}, larakit.TextInput("text", "Name").Required()).Icon("help")).
+		RecordPages(history()).
 		BulkActions(
 			action.NewBulk("publish", "Publish", func(ctx context.Context, posts []*Post) (string, error) {
 				for _, p := range posts {
@@ -312,6 +313,18 @@ func reports() *larakit.Page {
 			larakit.HeaderAction("hidden", "Hidden", func(context.Context) (string, error) { return "", nil }).
 				Authorize(func(context.Context, *larakit.None) bool { return false }),
 		)
+}
+
+// history is a page of each post, whose widget and button read the post.
+func history() *larakit.Page {
+	return larakit.NewPage("history", "History").Icon("clock").Description("What happened to the post.").
+		Widgets(larakit.Stats("about", "About", func(ctx context.Context) ([]larakit.Stat, error) {
+			p := larakit.Record[Post](ctx)
+			return []larakit.Stat{{Label: "Title", Value: p.Title}, {Label: "Status", Value: p.Status}}, nil
+		})).
+		Actions(larakit.HeaderAction("look", "Look", func(ctx context.Context) (string, error) {
+			return "Looked at " + larakit.Record[Post](ctx).Title + ".", nil
+		}))
 }
 
 // SettingsInput is the form of the settings page.

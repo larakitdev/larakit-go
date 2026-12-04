@@ -101,14 +101,17 @@ func (p *Page) icons() []string {
 	return names
 }
 
-func (p *Page) bind(g gate) []Permission {
-	p.gate, p.permission = g, "page."+p.name
-	list := []Permission{{Name: p.permission, Label: "View", Group: p.label}}
+func (p *Page) bind(g gate) []Permission { return p.bindAs(g, "page."+p.name, p.label, "View") }
+
+// bindAs gives the page its permission, which its buttons' start with.
+func (p *Page) bindAs(g gate, permission, group, label string) []Permission {
+	p.gate, p.permission = g, permission
+	list := []Permission{{Name: p.permission, Label: label, Group: group}}
 	if p.form != nil {
-		list = append(list, Permission{Name: p.permission + ".save", Label: "Save", Group: p.label})
+		list = append(list, Permission{Name: p.permission + ".save", Label: "Save", Group: group})
 	}
 	for _, a := range p.actions {
-		list = append(list, Permission{Name: p.permission + ".action." + a.Name(), Label: a.Text, Group: p.label})
+		list = append(list, Permission{Name: p.permission + ".action." + a.Name(), Label: a.Text, Group: group})
 	}
 	return list
 }

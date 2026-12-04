@@ -102,6 +102,9 @@ func TestPluginsAreChecked(t *testing.T) {
 		"plugin page form": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
 			p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Form(larakit.NewPageForm(noSettings, saveNothing, larakit.TextInput("a", "A")))}
 		})}},
+		"record page name": {Screens: []larakit.Screen{larakit.For[app.Post]("posts", "Posts").RecordPages(larakit.NewPage("edit", "Edit"))}},
+		"record page form": {Screens: []larakit.Screen{larakit.For[app.Post]("posts", "Posts").RecordPages(
+			larakit.NewPage("a", "A").Form(larakit.NewPageForm(noSettings, saveNothing, larakit.TextInput("a", "A"))))}},
 		"page no load":  {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x")} })}},
 		"page no label": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Pages = []*larakit.Page{larakit.NewPage("ratings", "").Load(nothing)} })}},
 		"nav":           {Layout: larakit.Layout{Nav: "bottom"}},

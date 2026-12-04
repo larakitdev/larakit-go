@@ -93,6 +93,7 @@ type Resource[T any] struct {
 	formColumns int
 	formWidth   string
 	count       func(ctx context.Context) (int, error)
+	pages       []*Page
 }
 
 // tableLook is how the table looks.
@@ -234,6 +235,11 @@ func (s *Resource[T]) icons() []string {
 			names = append(names, b.Icon)
 		}
 	}
+	for _, p := range s.pages {
+		if p != nil {
+			names = append(names, p.icons()...)
+		}
+	}
 	return names
 }
 
@@ -310,7 +316,7 @@ func (s *Resource[T]) visible(ctx context.Context) bool {
 	return s.gate.allows(ctx, s.name+".view") && (s.view == nil || s.view(ctx))
 }
 
-func (s *Resource[T]) bind(g gate) { s.gate = g }
+func (s *Resource[T]) bind(g gate) { s.gate = g; s.bindPages(g) }
 
 // bulkPermission is the permission of a bulk action. One that has a single action of the
 // same name, such as delete, shares its permission.
@@ -338,7 +344,7 @@ func (s *Resource[T]) permissions() []Permission {
 			list = append(list, Permission{Name: name, Label: a.Text, Group: s.label})
 		}
 	}
-	return list
+	return append(list, s.bindPages(s.gate)...)
 }
 
 func (s *Resource[T]) canViewRecord(ctx context.Context, m *T) bool {
@@ -462,7 +468,7 @@ func (s *Resource[T]) prepare() error {
 }
 
 func (s *Resource[T]) check(types map[string]bool) error {
-	var errs []error
+	errs := []error{s.checkPages(types)}
 	for _, c := range s.columns {
 		errs = append(errs, checkType(types, columnTypes, "column", c.Type))
 	}
@@ -506,6 +512,9 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	}
 	if s.count != nil {
 		out["badge"] = true
+	}
+	if len(s.pages) > 0 {
+		out["pages"] = s.definePages(ctx)
 	}
 	return out
 }
@@ -821,6 +830,11 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Get(base+"/{id}", seen(s.show))
 	route.Put(base+"/{id}", seen(s.edit))
 	route.Post(base+"/{id}/actions/{action}", seen(s.act))
+	for _, p := range s.pages {
+		at := base + "/{id}/pages/" + p.name
+		route.Get(at+"/widgets/{widget}", seen(s.onRecord(p, (*Page).widget)))
+		route.Post(at+"/actions/{action}", seen(s.onRecord(p, (*Page).act)))
+	}
 }
 
 func (s *Resource[T]) key() string { return s.name }

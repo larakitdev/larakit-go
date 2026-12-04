@@ -127,6 +127,7 @@ func TestFormPageNeedsSave(t *testing.T) {
 // demoPermissions is what the demo panel lets people do. The Rust test has the same list.
 var demoPermissions = []string{
 	"posts.view", "posts.create", "posts.update", "posts.action.note", "posts.action.delete", "posts.action.hello", "posts.bulk.publish",
+	"posts.page.history", "posts.page.history.action.look",
 	"topics.view",
 	"page.reports", "page.reports.action.export", "page.reports.action.hidden",
 	"page.settings", "page.settings.save",
