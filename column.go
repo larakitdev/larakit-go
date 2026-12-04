@@ -14,6 +14,7 @@ type Look struct {
 	Format      string            `json:"format,omitzero"`
 	Decimals    int               `json:"decimals,omitzero"`
 	Currency    string            `json:"currency,omitzero"`
+	Cents       bool              `json:"cents,omitzero"`
 	Prefix      string            `json:"prefix,omitzero"`
 	Suffix      string            `json:"suffix,omitzero"`
 	Limit       int               `json:"limit,omitzero"`
@@ -68,6 +69,10 @@ func (c Column) Money(currency string) Column {
 	c.Look.Format, c.Look.Currency = "money", currency
 	return c
 }
+
+// Cents says that the amount of [Column.Money] is in cents, the smallest unit of its currency:
+// 1999 is €19.99. The browser divides it by 100, or by what the currency has, such as 1 for JPY.
+func (c Column) Cents() Column { c.Look.Cents = true; return c }
 
 // Prefix is shown before a value.
 func (c Column) Prefix(text string) Column { c.Look.Prefix = text; return c }
@@ -135,6 +140,9 @@ func (c *Column) prepare(t reflect.Type) (err error) {
 	var errs []error
 	if l.Format == "money" && !currency.MatchString(l.Currency) {
 		errs = append(errs, bad("a currency has three capital letters, such as EUR"))
+	}
+	if l.Cents && l.Format != "money" {
+		errs = append(errs, bad("only Money is in cents"))
 	}
 	if l.Decimals < 0 || l.Decimals > 20 {
 		errs = append(errs, bad("the decimals must be from 0 to 20"))
