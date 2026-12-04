@@ -23,7 +23,11 @@ type Filter[T any] struct {
 	number bool
 	apply  func(ctx context.Context, q *model.Builder[T], values []string) *model.Builder[T]
 	check  func() error
+	// build makes apply and check for the column, once [Filter.Column] may have changed it.
+	build func(column string) (apply func(ctx context.Context, q *model.Builder[T], values []string) *model.Builder[T], check func() error)
 }
+
+type applyFunc[T any] = func(ctx context.Context, q *model.Builder[T], values []string) *model.Builder[T]
 
 func filter[T any](kind, name, label string) Filter[T] {
 	return Filter[T]{field: Field{Key: name, Label: label, Type: kind}, column: name}
@@ -54,12 +58,12 @@ func YesNoFilter[T any](name, label string) Filter[T] {
 	f := filter[T]("select", name, label)
 	f.field.Choosing.Clearable = true
 	f.field.Options = []Choice{{Value: "yes", Label: "Yes"}, {Value: "no", Label: "No"}}
-	column := name
-	f.apply = func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
-		return q.WhereEq(column, values[0] == "yes")
-	}
-	f.check = func() error {
-		return check(reflect.TypeFor[T](), column, "true or false", func(t reflect.Type) bool { return t.Kind() == reflect.Bool })
+	f.build = func(column string) (applyFunc[T], func() error) {
+		return func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
+				return q.WhereEq(column, values[0] == "yes")
+			}, func() error {
+				return check(reflect.TypeFor[T](), column, "true or false", func(t reflect.Type) bool { return t.Kind() == reflect.Bool })
+			}
 	}
 	return f
 }
@@ -67,14 +71,15 @@ func YesNoFilter[T any](name, label string) Filter[T] {
 // EmptyFilter keeps the records whose column has a value, or the ones without. The column may be null.
 func EmptyFilter[T any](name, label string) Filter[T] {
 	f := YesNoFilter[T](name, label)
-	f.apply = func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
-		if values[0] == "yes" {
-			return q.WhereNotNull(name)
-		}
-		return q.WhereNull(name)
-	}
-	f.check = func() error {
-		return check(reflect.TypeFor[T](), name, "a column", func(reflect.Type) bool { return true })
+	f.build = func(column string) (applyFunc[T], func() error) {
+		return func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
+				if values[0] == "yes" {
+					return q.WhereNotNull(column)
+				}
+				return q.WhereNull(column)
+			}, func() error {
+				return check(reflect.TypeFor[T](), column, "a column", func(reflect.Type) bool { return true })
+			}
 	}
 	return f
 }
@@ -96,24 +101,25 @@ func ToggleFilter[T any](name, label string, query func(ctx context.Context, q *
 // midnight UTC. Either day may be left out.
 func DateFilter[T any](name, label string) Filter[T] {
 	f := filter[T]("dates", name, label)
-	f.apply = func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
-		if at, err := time.Parse(time.DateOnly, values[0]); err == nil {
-			q = q.Where(name, ">=", at)
-		}
-		if at, err := time.Parse(time.DateOnly, values[1]); err == nil {
-			q = q.Where(name, "<", at.Add(day))
-		}
-		return q
-	}
-	f.check = func() error {
-		return check(reflect.TypeFor[T](), name, "a time", func(t reflect.Type) bool { return t == reflect.TypeFor[time.Time]() })
+	f.build = func(column string) (applyFunc[T], func() error) {
+		return func(_ context.Context, q *model.Builder[T], values []string) *model.Builder[T] {
+				if at, err := time.Parse(time.DateOnly, values[0]); err == nil {
+					q = q.Where(column, ">=", at)
+				}
+				if at, err := time.Parse(time.DateOnly, values[1]); err == nil {
+					q = q.Where(column, "<", at.Add(day))
+				}
+				return q
+			}, func() error {
+				return check(reflect.TypeFor[T](), column, "a time", func(t reflect.Type) bool { return t == reflect.TypeFor[time.Time]() })
+			}
 	}
 	return f
 }
 
 // Query decides itself which records the chosen values keep. The name is then free.
 func (f Filter[T]) Query(query func(ctx context.Context, q *model.Builder[T], values []string) *model.Builder[T]) Filter[T] {
-	f.apply, f.check = query, nil
+	f.apply, f.check, f.build = query, nil, nil
 	return f
 }
 
@@ -158,6 +164,9 @@ func check(t reflect.Type, column, what string, ok func(reflect.Type) bool) erro
 }
 
 func (f *Filter[T]) prepare() error {
+	if f.build != nil {
+		f.apply, f.check = f.build(f.column)
+	}
 	name := f.field.Key
 	if name == "" || f.field.Label == "" {
 		return fmt.Errorf("larakit: filter %q needs a name and a label", name)
