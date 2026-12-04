@@ -27,7 +27,7 @@ const (
 
 var (
 	columnTypes = []string{"text", "badge", "boolean", "image", "color"}
-	widgetTypes = []string{"stats", "bar", "line", "list"}
+	widgetTypes = []string{"stats", "bar", "line", "column", "doughnut", "list"}
 )
 
 // Column is one table column.

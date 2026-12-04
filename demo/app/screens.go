@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
 	"time"
 
 	larakit "github.com/larakitdev/larakit/go"
@@ -192,6 +194,33 @@ type earned struct {
 	Total    float64
 }
 
+var regions = []struct {
+	name      string
+	countries []string
+}{
+	{"European Union", []string{"Germany", "France", "Netherlands", "Spain"}},
+	{"Turkey", []string{"Turkey"}},
+	{"United Kingdom", []string{"United Kingdom"}},
+	{"United States", []string{"United States"}},
+}
+
+type sold struct {
+	PlacedAt time.Time
+	Total    float64
+	Status   string
+}
+
+// rising colors a change: green when it went up, red when it went down.
+func rising(now, then float64) string {
+	switch {
+	case then == 0 || now == then:
+		return ""
+	case now > then:
+		return "success"
+	}
+	return "danger"
+}
+
 func dashboard() []*larakit.Widget {
 	inRange := func(ctx context.Context) *model.Builder[Order] {
 		d := larakit.Dates(ctx)
@@ -226,15 +255,30 @@ func dashboard() []*larakit.Widget {
 				return nil, err
 			}
 			d := larakit.Dates(ctx)
+			days := d.Days()
+			// Each day's revenue and orders, for the small lines under the numbers.
+			placed, err := inRange(ctx).Select("placed_at", "total", "status").Get[sold](ctx)
+			if err != nil {
+				return nil, err
+			}
+			perDay, countPerDay := make([]float64, len(days)), make([]float64, len(days))
+			for _, o := range placed {
+				if i := int(o.PlacedAt.Sub(d.From) / (24 * time.Hour)); i >= 0 && i < len(days) {
+					countPerDay[i]++
+					if slices.Contains(earning, o.Status) {
+						perDay[i] += o.Total
+					}
+				}
+			}
 			customers, err := model.Query[Customer]().Where("created_at", ">=", d.From).Where("created_at", "<", d.Until).Count(ctx)
 			if err != nil {
 				return nil, err
 			}
 			return []larakit.Stat{
-				{Label: "Revenue", Value: dollars(revenue), Note: trend(revenue, earlier, len(d.Days()))},
-				{Label: "Orders", Value: orders, Screen: "orders", Note: trend(float64(orders), float64(earlierOrders), len(d.Days()))},
-				{Label: "Average order", Value: dollars(revenue / float64(max(paid, 1))), Note: fmt.Sprintf("from %d paid orders", paid)},
-				{Label: "New customers", Value: customers, Screen: "customers"},
+				{Label: "Revenue", Icon: "chart", Value: dollars(revenue), Note: trend(revenue, earlier, len(days)), Color: rising(revenue, earlier), Chart: perDay},
+				{Label: "Orders", Icon: "cart", Value: orders, Screen: "orders", Note: trend(float64(orders), float64(earlierOrders), len(days)), Color: rising(float64(orders), float64(earlierOrders)), Chart: countPerDay},
+				{Label: "Average order", Icon: "tag", Value: dollars(revenue / float64(max(paid, 1))), Note: fmt.Sprintf("from %d paid orders", paid)},
+				{Label: "New customers", Icon: "users", Value: customers, Screen: "customers"},
 			}, nil
 		}).Wide(),
 		larakit.LineChart("revenue", "Revenue per day", func(ctx context.Context) ([]larakit.Point, error) {
@@ -261,19 +305,47 @@ func dashboard() []*larakit.Widget {
 				if err != nil {
 					return nil, err
 				}
-				points = append(points, larakit.Point{Label: s.Label, Value: float64(n)})
+				// Each bar opens the orders of its status, placed in the same dates.
+				d := larakit.Dates(ctx)
+				q := url.Values{"filter.status": {fmt.Sprint(s.Value)}, "filter.placed_at": {d.From.Format(time.DateOnly), d.Until.AddDate(0, 0, -1).Format(time.DateOnly)}}
+				points = append(points, larakit.Point{Label: s.Label, Value: float64(n), Href: "orders?" + q.Encode()})
 			}
 			return points, nil
+		}).Link("All orders", "orders"),
+		larakit.ColumnChart("by-weekday", "Orders by weekday", func(ctx context.Context) ([]larakit.Point, error) {
+			orders, err := inRange(ctx).Select("placed_at", "total").Get[earned](ctx)
+			counts := make([]float64, 7)
+			for _, o := range orders {
+				counts[(int(o.PlacedAt.Weekday())+6)%7]++ // Monday first
+			}
+			points := make([]larakit.Point, 7)
+			for i, day := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+				points[i] = larakit.Point{Label: day, Value: counts[i]}
+			}
+			return points, err
 		}),
+		larakit.DoughnutChart("by-region", "Customers by region", func(ctx context.Context) ([]larakit.Point, error) {
+			var points []larakit.Point
+			for _, r := range regions {
+				n, err := model.Query[Customer]().WhereIn("country", r.countries).Count(ctx)
+				if err != nil {
+					return nil, err
+				}
+				// Each slice opens the customers of its countries.
+				q := url.Values{"filter.country": r.countries}
+				points = append(points, larakit.Point{Label: r.name, Value: float64(n), Href: "customers?" + q.Encode()})
+			}
+			return points, nil
+		}).Link("All customers", "customers"),
 		larakit.List("latest", "Latest orders", 6, func(_ context.Context, q *model.Builder[Order]) *model.Builder[Order] {
 			return q.OrderByDesc("placed_at")
 		},
 			larakit.Text("number", "Order"), larakit.Text("customer.name", "Customer"),
 			larakit.Badge("status", "Status").Colors(statusColors).Labels(statusLabels()), larakit.Text("total", "Total").Money("USD").End(),
-		),
+		).Screen("orders").Link("View all", "orders?sort=-placed_at"),
 		larakit.List("low-stock", "Running low", 6, func(_ context.Context, q *model.Builder[Product]) *model.Builder[Product] {
 			return q.Where("stock", "<", 10).WhereEq("active", true).OrderBy("stock")
-		}, larakit.Text("name", "Product"), larakit.Text("stock", "In stock").End()),
+		}, larakit.Text("name", "Product"), larakit.Text("stock", "In stock").End()).Screen("products").Link("View all", "products?filter.low=on"),
 	}
 }
 

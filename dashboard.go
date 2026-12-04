@@ -13,10 +13,13 @@ import (
 	"go.laravel.com/web"
 )
 
-// Widget is one box on the dashboard. [Stats], [BarChart], [LineChart] and [List] create one.
+// Widget is one box on the dashboard. [Stats], [BarChart], [LineChart], [ColumnChart],
+// [DoughnutChart] and [List] create one.
 type Widget struct {
 	name, label, kind string
 	wide              bool
+	screen            string
+	links             []map[string]any
 	poll              time.Duration
 	allow             func(ctx context.Context) bool
 	gate              gate
@@ -33,12 +36,24 @@ type Stat struct {
 	Note string
 	// Screen is the name of the screen the number links to.
 	Screen string
+	// Href is where the number links to instead of Screen: an address in the panel, such as
+	// "orders/12" or "orders?filter.status=pending", or a full web address.
+	Href string
+	// Icon is shown beside the label.
+	Icon string
+	// Color colors the note and the chart: gray, primary, info, success, warning or danger.
+	Color string
+	// Chart is a small line under the number, oldest value first.
+	Chart []float64
 }
 
-// Point is one bar of a bar chart, or one point of a line chart.
+// Point is one bar of a bar chart, one point of a line chart or one slice of a doughnut.
 type Point struct {
 	Label string
 	Value float64
+	// Href is where the bar or slice links to: an address in the panel, such as
+	// "orders?filter.status=cancelled", or a full web address.
+	Href string
 }
 
 // Series is one line of a line chart, or one color of a bar chart. It has a value for each label.
@@ -54,7 +69,16 @@ func Stats(name, label string, load func(ctx context.Context) ([]Stat, error)) *
 		stats, err := load(ctx)
 		out := make([]map[string]any, 0, len(stats))
 		for _, s := range stats {
-			out = append(out, map[string]any{"label": s.Label, "value": s.Value, "note": s.Note, "screen": s.Screen})
+			if s.Color != "" && !slices.Contains(tones, s.Color) {
+				return nil, fmt.Errorf("larakit: widget %s: %q has the color %q, use one of %v", name, s.Label, s.Color, tones)
+			}
+			for _, v := range s.Chart {
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					return nil, fmt.Errorf("larakit: widget %s: a chart value of %q is not a finite number", name, s.Label)
+				}
+			}
+			out = append(out, map[string]any{"label": s.Label, "value": s.Value, "note": s.Note, "screen": s.Screen,
+				"href": s.Href, "icon": s.Icon, "color": s.Color, "chart": append([]float64{}, s.Chart...)})
 		}
 		return map[string]any{"stats": out}, err
 	}
@@ -69,6 +93,22 @@ func BarChart(name, label string, load func(ctx context.Context) ([]Point, error
 // LineChart shows how a value changes, oldest point first.
 func LineChart(name, label string, load func(ctx context.Context) ([]Point, error)) *Widget {
 	return chart("line", name, label, load)
+}
+
+// ColumnChart compares values in upright bars, often one for each day or month.
+func ColumnChart(name, label string, load func(ctx context.Context) ([]Point, error)) *Widget {
+	return chart("column", name, label, load)
+}
+
+// DoughnutChart shows how a whole is split. Values can't be below zero. Past 4 slices, the
+// smallest are shown together as "Other".
+func DoughnutChart(name, label string, load func(ctx context.Context) ([]Point, error)) *Widget {
+	return chart("doughnut", name, label, load)
+}
+
+// ColumnSeries compares up to 4 values for each label in upright bars.
+func ColumnSeries(name, label string, load func(ctx context.Context) (labels []string, series []Series, err error)) *Widget {
+	return seriesChart("column", name, label, load)
 }
 
 // BarSeries compares up to 4 values for each label.
@@ -117,7 +157,10 @@ func chart(kind, name, label string, load func(ctx context.Context) ([]Point, er
 			if math.IsNaN(p.Value) || math.IsInf(p.Value, 0) {
 				return nil, fmt.Errorf("larakit: widget %s: the value of %q is not a finite number", name, p.Label)
 			}
-			out = append(out, map[string]any{"label": p.Label, "value": p.Value})
+			if kind == "doughnut" && p.Value < 0 {
+				return nil, fmt.Errorf("larakit: widget %s: the value of %q is below zero", name, p.Label)
+			}
+			out = append(out, map[string]any{"label": p.Label, "value": p.Value, "href": p.Href})
 		}
 		return map[string]any{"points": out}, err
 	}
@@ -189,6 +232,16 @@ func given(missing bool, name string) func(map[string]bool) error {
 // Wide makes the widget as wide as the page.
 func (w *Widget) Wide() *Widget { w.wide = true; return w }
 
+// Screen makes the rows of a [List] open their records on that screen.
+func (w *Widget) Screen(name string) *Widget { w.screen = name; return w }
+
+// Link adds a link to the widget's top corner, such as "View all". href is an address in the
+// panel, such as "orders" or "orders?filter.status=pending", or a full web address.
+func (w *Widget) Link(label, href string) *Widget {
+	w.links = append(w.links, map[string]any{"label": label, "href": href})
+	return w
+}
+
 // Poll loads the widget again and again while the page is visible. The shortest time is 5 seconds.
 func (w *Widget) Poll(every time.Duration) *Widget { w.poll = every; return w }
 
@@ -201,7 +254,10 @@ func (w *Widget) allowed(ctx context.Context) bool {
 
 func (w *Widget) prepare(types map[string]bool) error {
 	if w.check == nil {
-		return fmt.Errorf("larakit: create widget %s with Stats, BarChart, LineChart or List", w.name)
+		return fmt.Errorf("larakit: create widget %s with Stats, BarChart, LineChart, ColumnChart, DoughnutChart or List", w.name)
+	}
+	if w.screen != "" && w.kind != "list" {
+		return fmt.Errorf("larakit: widget %s: only a List opens records of a screen", w.name)
 	}
 	if w.poll != 0 && w.poll < 5*time.Second {
 		return fmt.Errorf("larakit: widget %s can't poll more often than every 5 seconds", w.name)
@@ -210,7 +266,11 @@ func (w *Widget) prepare(types map[string]bool) error {
 }
 
 func (w *Widget) define() map[string]any {
-	return map[string]any{"name": w.name, "label": w.label, "type": w.kind, "wide": w.wide, "poll": int(w.poll / time.Second)}
+	links := w.links
+	if links == nil {
+		links = []map[string]any{}
+	}
+	return map[string]any{"name": w.name, "label": w.label, "type": w.kind, "wide": w.wide, "poll": int(w.poll / time.Second), "screen": w.screen, "links": links}
 }
 
 func (p *Panel) widget(r *web.Request) *web.Response {
