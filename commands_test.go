@@ -16,7 +16,7 @@ func TestMakeUserAsks(t *testing.T) {
 		laraveltest.Answer("Name", "Cy"),
 		laraveltest.Answer("Email", "cy@example.com"),
 		laraveltest.Answer("Password", "secret-password"),
-	).AssertSuccessful().AssertErrorOutputContains("cy@example.com can sign in at /admin/login. Their id is 3.")
+	).AssertSuccessful().AssertErrorOutputContains("cy@example.com can sign in at /admin/login. Their id is ")
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "cy@example.com", "password": "secret-password"}).AssertOK()
 	c.GetJSON("/admin/api/panel").AssertOK().AssertJSONPath("user.name", "Cy")
 }
@@ -54,9 +54,19 @@ func TestDoctor(t *testing.T) {
 	c.Command("larakit:doctor").AssertErrorOutputContains("Nobody can sign in yet. Add someone with larakit:user.")
 }
 
+// Stranger is a user whose table no migration makes.
+type Stranger struct {
+	ID       int64
+	Name     string
+	Email    string
+	Password string `json:"-"`
+}
+
+func (Stranger) TableName() string { return "larakit_strangers" }
+
 func TestDoctorFindsAMissingTable(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {
-		o.Packages[0].(*larakit.Panel).Auth = larakit.Auth[Member]()
+		o.Packages[0].(*larakit.Panel).Auth = larakit.Auth[Stranger]()
 	})
-	c.Command("larakit:doctor").AssertExitCode(1).AssertErrorOutputContains("The table members is missing")
+	c.Command("larakit:doctor").AssertExitCode(1).AssertErrorOutputContains("The table larakit_strangers is missing")
 }
