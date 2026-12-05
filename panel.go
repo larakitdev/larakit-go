@@ -16,6 +16,7 @@ import (
 
 	"github.com/larakitdev/larakit-go/action"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/view"
@@ -60,6 +61,9 @@ type Panel struct {
 	// sent there from the panel, and the panel's requests answer 401, so that the UI keeps
 	// an open form and asks them to sign in again in another tab.
 	Login string
+	// Auth gives the panel its own sign-in page, password reset and profile: larakit.Auth[models.User]().
+	// Guests then go to its sign-in page, and Login is not needed.
+	Auth *AuthPages
 	// CSP replaces the Content-Security-Policy of the panel's page, which is [DefaultCSP].
 	// "-" sends none. Widen it, such as for images of another site, rather than drop it.
 	CSP     string
@@ -141,6 +145,14 @@ func (p *Panel) Check() error {
 	}
 	if !validPath.MatchString(p.Path) {
 		return fmt.Errorf("larakit: invalid panel path %q", p.Path)
+	}
+	if p.Auth != nil {
+		if p.Login != "" {
+			return errors.New("larakit: Panel.Auth has its own sign-in page, so it takes the place of Panel.Login")
+		}
+		if err := p.Auth.check(p); err != nil {
+			return err
+		}
 	}
 	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
 		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
@@ -244,13 +256,17 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		r = r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r}))
 		if !p.Access(r) {
+			login := p.loginPath()
 			switch {
-			case p.Login == "":
+			case login == "":
+				return web.Abort(403)
+			case p.Auth != nil && p.Auth.current(r) != nil:
+				// Signed in, but Access says no: the sign-in page would only send them back.
 				return web.Abort(403)
 			case strings.HasPrefix(r.URL.Path, p.Path+"/api/"):
-				return web.JSON(map[string]any{"message": say(r, "page.signedOut"), "login": p.Login}).WithStatus(401)
+				return web.JSON(map[string]any{"message": say(r, "page.signedOut"), "login": login}).WithStatus(401)
 			}
-			return web.Redirect(p.Login)
+			return web.Redirect(login)
 		}
 		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path
 		if api && p.tenancy != nil {
@@ -291,8 +307,13 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return res
 	})
 	app.Web(func(route *routing.Router, _ *config.Config) {
-		if p.Logout != nil {
+		if p.Logout != nil || p.Auth != nil {
 			route.Post(p.Path+"/logout", p.logout)
+		}
+		if p.Auth != nil {
+			p.Auth.routes(route, p, web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+				return next(r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r})))
+			}))
 		}
 		route.Middleware(guard).Group(func(route *routing.Router) {
 			route.Get(p.Path, p.shell)
@@ -302,6 +323,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
 			route.Post(p.Path+"/api/topbar/actions/{action}", p.topbarAct)
 			route.Post(p.Path+"/api/hooks/actions/{action}", p.hookAct)
+			if p.Auth != nil {
+				p.Auth.profileRoutes(route, p)
+			}
 			if n := p.Notifications; n != nil {
 				route.Get(p.Path+"/api/notifications", n.index)
 				route.Post(p.Path+"/api/notifications/read", n.read)
@@ -424,6 +448,10 @@ func (p *Panel) define(r *web.Request) *web.Response {
 		if v := p.User(r); v != nil {
 			user = v
 		}
+	} else if p.Auth != nil {
+		if v := p.Auth.visitor(r); v != nil {
+			user = v
+		}
 	}
 	icons := p.Icons
 	if icons == nil {
@@ -445,21 +473,39 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	if meta := p.tenancyMeta(r); meta != nil {
 		out["tenancy"] = meta
 	}
+	if p.Auth != nil && !p.Auth.noProfile {
+		out["profile"] = true
+	}
 	return web.JSON(out)
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.
 func (p *Panel) userMenu(r *web.Request, logoutLabel string) []map[string]any {
 	menu := defineLinks(r, p.UserMenu)
-	if p.Logout != nil {
+	if p.Auth != nil && !p.Auth.noProfile {
+		menu = append([]map[string]any{{"label": say(r, "auth.profile"), "href": "#/profile", "icon": "user"}}, menu...)
+	}
+	if p.Logout != nil || p.Auth != nil {
 		menu = append(menu, map[string]any{"label": cmp.Or(logoutLabel, "Log out"), "href": p.Path + "/logout", "icon": "logout", "post": true})
 	}
 	return menu
 }
 
 func (p *Panel) logout(r *web.Request) *web.Response {
-	if err := p.Logout(r); err != nil {
+	logout := p.Logout
+	if logout == nil {
+		logout = auth.Logout
+	}
+	if err := logout(r); err != nil {
 		return web.Fail(err)
 	}
-	return web.Redirect(cmp.Or(p.Login, "/"))
+	return web.Redirect(cmp.Or(p.loginPath(), "/"))
+}
+
+// loginPath is where guests sign in: the panel's own sign-in page, or Login.
+func (p *Panel) loginPath() string {
+	if p.Auth != nil {
+		return p.Auth.login
+	}
+	return p.Login
 }
