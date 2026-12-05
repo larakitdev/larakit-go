@@ -243,6 +243,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			}
 		}
 	}
+	p.registerCommands(app)
 	files, err := fs.Sub(assets, "assets")
 	if err != nil {
 		return err

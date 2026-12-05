@@ -13,6 +13,7 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/hash"
 	lmail "go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/rate"
@@ -34,6 +35,9 @@ type AuthPages struct {
 	current         func(r *web.Request) any
 	update          func(r *web.Request, values db.Values) error
 	emailTaken      func(r *web.Request, email string) (bool, error)
+	taken           func(ctx context.Context, email string) (bool, error)
+	create          func(ctx context.Context, name, email, password string) (any, error)
+	count           func(ctx context.Context) (int, error)
 	userType        reflect.Type
 	panel           *Panel
 	resetRouteNamed bool
@@ -93,8 +97,31 @@ func Auth[U any]() *AuthPages {
 		}
 		return false, nil
 	}
+	a.taken = func(ctx context.Context, email string) (bool, error) {
+		return model.Query[U]().WhereEq(a.email, email).Exists(ctx)
+	}
+	a.create = func(ctx context.Context, name, email, password string) (any, error) {
+		hashed, err := hash.Make(ctx, password)
+		if err != nil {
+			return nil, err
+		}
+		u := new(U)
+		for col, value := range map[string]string{a.name: name, a.email: email, "password": hashed} {
+			if !setColumn(u, col, value) {
+				return nil, fmt.Errorf("larakit: %s has no string field for the column %s", a.userType, col)
+			}
+		}
+		if err := model.Create(ctx, u); err != nil {
+			return nil, err
+		}
+		return keyOf(u), nil
+	}
+	a.count = func(ctx context.Context) (int, error) { return model.Query[U]().Count(ctx) }
 	return a
 }
+
+// table is the table of the users.
+func (a *AuthPages) table() string { return tableOf(a.userType) }
 
 // Path moves the sign-in page, such as to "/login". The default is the panel's path + "/login".
 func (a *AuthPages) Path(path string) *AuthPages { a.login = path; return a }
@@ -145,6 +172,32 @@ func column(m any, column string) string {
 		}
 	}
 	return ""
+}
+
+// setColumn sets the string field of a model that keeps column.
+func setColumn(m any, column, value string) bool {
+	v := reflect.ValueOf(m).Elem()
+	t := v.Type()
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name := snake(f.Name)
+		if tag := strings.Split(f.Tag.Get("db"), ",")[0]; tag != "" {
+			name = tag
+		}
+		if name != column || !f.IsExported() {
+			continue
+		}
+		switch field := v.Field(i); {
+		case field.Kind() == reflect.String:
+			field.SetString(value)
+		case field.Kind() == reflect.Pointer && field.Type().Elem().Kind() == reflect.String:
+			field.Set(reflect.ValueOf(&value))
+		default:
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 func snake(s string) string {
