@@ -105,11 +105,57 @@ func (p *Page) values(r *web.Request) *web.Response {
 	}
 	values := map[string]any{}
 	for _, f := range p.form.fields {
-		if !f.secret() {
+		if !f.secret() && f.seen(r, Edit) {
 			values[f.Key] = all[f.Key]
 		}
 	}
 	return web.JSON(map[string]any{"values": values})
+}
+
+// shown are the fields of the form as this visitor sees them.
+func (f *PageForm) shown(ctx context.Context) []Field {
+	list := []Field{}
+	for _, field := range f.fields {
+		if !field.seen(ctx, Edit) {
+			continue
+		}
+		if !field.open(ctx, Edit) {
+			field.DisabledIn = []string{Create, Edit}
+		}
+		list = append(list, field)
+	}
+	return list
+}
+
+// guarded keeps what the visitor may not change as it was, and drops what is no field.
+func (f *PageForm) guarded(r *web.Request) (*web.Request, error) {
+	var closed []Field
+	for _, field := range f.fields {
+		if !field.open(r, Edit) {
+			closed = append(closed, field)
+		}
+	}
+	kept := map[string]any{}
+	if len(closed) > 0 {
+		in, err := f.load(r)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		all := map[string]any{}
+		if err := json.Unmarshal(raw, &all); err != nil {
+			return nil, err
+		}
+		for _, field := range closed {
+			if v, ok := all[field.Key]; ok && !field.secret() {
+				kept[field.Key] = v
+			}
+		}
+	}
+	return guard(r, closed, kept, f.fields)
 }
 
 func (p *Page) saveForm(r *web.Request) *web.Response {
@@ -119,7 +165,11 @@ func (p *Page) saveForm(r *web.Request) *web.Response {
 	if !p.allowed(r) || !p.canSave(r) {
 		return web.Abort(403)
 	}
-	msg, err := p.form.save(r)
+	own, err := p.form.guarded(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	msg, err := p.form.save(own)
 	if err != nil {
 		return web.Fail(err)
 	}

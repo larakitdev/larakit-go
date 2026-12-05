@@ -167,7 +167,8 @@ func (p *Panel) Check() error {
 	if err := p.checkLocale(); err != nil {
 		return err
 	}
-	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true}
+	// "page" and "widget" start the permissions of pages and widgets, so a screen named so could share one.
+	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true, "page": true, "widget": true}
 	if p.Roles != nil && p.Roles.Screen {
 		seen["roles"] = true
 	}
@@ -258,7 +259,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				r = r.WithContext(context.WithValue(r, givenKey{}, as))
 			}
 		}
-		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.URL.Path == p.Path
+		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path
 		if g, ok := r.Value(givenKey{}).(*granted); ok && g.as != nil && api && r.Method != "GET" && r.Method != "HEAD" {
 			return web.JSON(map[string]any{"message": say(r, "roles.previewOnly")}).WithStatus(403)
 		}

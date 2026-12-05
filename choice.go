@@ -303,7 +303,7 @@ func (s *Resource[T]) addChoice(r *web.Request) *web.Response {
 	}
 	n := s.fields[i].Choosing.New
 	// Adding an option writes a record, so it needs a form that this visitor may send.
-	writes := s.read != nil && (s.gate.allows(r, s.name+".create") || s.gate.allows(r, s.name+".update"))
+	writes := s.canCreate(r) || s.read != nil && s.gate.allows(r, s.name+".update")
 	if !writes || !n.allowed(r) || (!s.fields[i].open(r, Create) && !s.fields[i].open(r, Edit)) {
 		return web.Abort(403)
 	}
@@ -402,10 +402,61 @@ func (s *Resource[T]) choose(r *web.Request) *web.Response {
 	if i < 0 {
 		return web.Abort(404)
 	}
-	if !s.fields[i].seen(r, Create) && !s.fields[i].seen(r, Edit) {
+	f := s.fields[i]
+	// The options are for those who fill in the form. Someone who only looks gets the labels of
+	// what a record they may see already has, and nothing else.
+	fills := s.canCreate(r) && f.open(r, Create) || s.read != nil && s.gate.allows(r, s.name+".update") && f.open(r, Edit)
+	if !fills && !s.holds(r, f) {
 		return web.Abort(403)
 	}
-	return answer(r, s.fields[i].from)
+	return answer(r, f.from)
+}
+
+// holds says whether every value asked for is one that the record of "record" has in this field,
+// and the visitor may see that record and the field.
+func (s *Resource[T]) holds(r *web.Request, f Field) bool {
+	q := r.URL.Query()
+	asked, id := q["value"], q.Get("record")
+	if len(asked) == 0 || id == "" || !f.seen(r, Edit) {
+		return false
+	}
+	r.SetPathValue("id", id)
+	m, err := s.found(r)
+	if err != nil || s.loadLinks(r, &m) != nil {
+		return false
+	}
+	has := texts(f.value(&m))
+	for _, v := range asked {
+		if !slices.Contains(has, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// texts reads a value, or a list of them, as texts.
+func texts(v any) []string {
+	switch v := v.(type) {
+	case nil:
+		return nil
+	case []string:
+		return v
+	case []any:
+		list := make([]string, 0, len(v))
+		for _, x := range v {
+			list = append(list, fmt.Sprint(x))
+		}
+		return list
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Slice {
+		list := make([]string, 0, rv.Len())
+		for i := range rv.Len() {
+			list = append(list, fmt.Sprint(rv.Index(i).Interface()))
+		}
+		return list
+	}
+	return []string{fmt.Sprint(v)}
 }
 
 // answer gives the choices that a select asks for.

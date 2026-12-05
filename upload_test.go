@@ -49,6 +49,13 @@ func TestUploads(t *testing.T) {
 	c.WithHeader("X-Larakit-Version", version).PutJSON("/admin/api/posts/"+post, map[string]any{"title": "Cover", "status": "draft", "cover": next}).AssertOK()
 	c.Disk("local").AssertMissing(path)
 	c.Disk("local").AssertExists(next)
+
+	// Someone else gets a file only through a record they may see that has it.
+	other := c.NewBrowser()
+	other.Get("/admin/api/posts/files/cover?path=" + next).AssertNotFound()
+	other.Get("/admin/api/posts/files/cover?path=" + next + "&record=" + post).AssertOK()
+	other.Get("/admin/api/posts/files/cover?path=" + next + "&record=1").AssertNotFound()
+	other.WithHeader("X-Only-Author", "999").Get("/admin/api/posts/files/cover?path=" + next + "&record=" + post).AssertNotFound()
 	c.PostJSON("/admin/api/posts/"+post+"/actions/delete", map[string]any{}).AssertOK()
 	c.Disk("local").AssertMissing(next)
 }

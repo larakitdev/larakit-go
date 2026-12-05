@@ -401,7 +401,7 @@ func (p *Panel) member(r *web.Request, user string) *web.Response {
 	if user == "" {
 		return web.Invalid("user", say(r, "roles.chooseSomeone"))
 	}
-	if user == p.Roles.User(r) {
+	if samePerson(user, p.Roles.User(r)) {
 		return web.JSON(map[string]any{"message": say(r, "roles.ownRoles")}).WithStatus(403)
 	}
 	return nil
@@ -482,4 +482,10 @@ func (p *Panel) personRoles(r *web.Request) *web.Response {
 		found = []Person{{ID: user, Name: user}}
 	}
 	return web.JSON(map[string]any{"person": found[0], "super": super, "roles": roles})
+}
+
+// samePerson compares ids as a database may: a database that ignores case or trailing spaces
+// would take "7 " for "7", so nobody gets past the rule about their own roles that way.
+func samePerson(a, b string) bool {
+	return a != "" && strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }

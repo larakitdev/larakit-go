@@ -615,17 +615,25 @@ func held(ctx context.Context, fields []Field, m any, key string) (map[string]an
 }
 
 // guard puts the server's own values in place of what was sent for these fields. A field without
-// a value is as if nothing had been sent.
-func guard(r *web.Request, fields []Field, values map[string]any) (*web.Request, error) {
-	if len(fields) == 0 {
-		return r, nil
-	}
+// a value is as if nothing had been sent. Keys that are no field of the form are dropped, so
+// nothing the form doesn't show reaches the input.
+func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (*web.Request, error) {
 	if !r.IsJSON() {
 		return nil, web.Errorf(415, "%s", say(r, "server.notJson"))
 	}
 	raw, err := r.JSON[map[string]json.RawMessage]()
 	if err != nil {
 		return nil, err
+	}
+	stranger := false
+	for key := range raw {
+		if !slices.ContainsFunc(all, func(f Field) bool { return f.Key == key }) {
+			delete(raw, key)
+			stranger = true
+		}
+	}
+	if len(fields) == 0 && !stranger {
+		return r, nil
 	}
 	// Middleware may have changed texts, such as by trimming them. Numbers stay exactly as sent.
 	sent, err := r.Bind[map[string]any]()

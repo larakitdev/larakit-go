@@ -57,6 +57,9 @@ func checkAsk(name string, form any, types map[string]bool) error {
 		if f.Choosing.Remote || f.Choosing.New != nil || f.Type == "hidden" || f.Type == "file" {
 			errs = append(errs, fmt.Errorf("larakit: action %s: a field of an action's form can't be remote, create options, be hidden or upload files", name))
 		}
+		if f.see != nil || f.change != nil || len(f.HiddenIn)+len(f.DisabledIn) > 0 {
+			errs = append(errs, fmt.Errorf("larakit: action %s: a field of an action's form is for everyone who may run it, so it can't have AllowSee, AllowChange, HiddenOn or DisabledOn", name))
+		}
 	}
 	return errors.Join(errs...)
 }

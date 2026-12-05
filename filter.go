@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -262,6 +263,9 @@ func (s *Resource[T]) narrow(ctx context.Context, r *web.Request, b *model.Build
 	text := q.Get("search")
 	if text == "" {
 		return b, nil
+	}
+	if utf8.RuneCountInString(text) > 100 {
+		return b, web.Invalid("search", say(r, "server.searchTooLong"))
 	}
 	pattern := like(text)
 	dialect := db.From(ctx).Dialect()

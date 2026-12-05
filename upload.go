@@ -222,7 +222,7 @@ func (s *Resource[T]) upload(r *web.Request) *web.Response {
 	if int64(set.MaxSize)*1024 < u.Size {
 		return web.Invalid("file", say(r, "server.fileTooBig", "size", set.MaxSize))
 	}
-	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) {
+	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) || active(u.ContentType()) && !slices.ContainsFunc(set.Accept, func(k string) bool { return strings.EqualFold(k, u.ContentType()) }) {
 		return web.Invalid("file", say(r, "server.fileKind"))
 	}
 	stored, err := u.Store(r, set.on(r), cmp.Or(set.dir, s.name))
@@ -234,6 +234,16 @@ func (s *Resource[T]) upload(r *web.Request) *web.Response {
 		r.Session().Put(uploadsKey, list[max(0, len(list)-keptUploads):])
 	}
 	return web.Created(map[string]any{"value": stored, "name": u.Name, "size": u.Size})
+}
+
+// active tells the kinds of file that a browser runs, such as a page or an SVG with a script.
+// They are taken only when the field names that kind exactly, never through "image/*".
+func active(kind string) bool {
+	switch strings.ToLower(kind) {
+	case "text/html", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/xml", "text/javascript", "application/javascript":
+		return true
+	}
+	return false
 }
 
 func accepts(kinds []string, detected, extension string) bool {
@@ -249,8 +259,9 @@ func accepts(kinds []string, detected, extension string) bool {
 	})
 }
 
-// file sends a stored file to those who see the screen. Only pictures are shown in the
-// browser; everything else is downloaded, so an uploaded page can't run on the panel's site.
+// file sends a stored file of a record the visitor may see, or one they uploaded themselves.
+// Only pictures are shown in the browser; everything else is downloaded, so an uploaded page
+// can't run on the panel's site.
 func (s *Resource[T]) file(r *web.Request) *web.Response {
 	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == r.PathValue("field") && f.File != nil })
 	if i < 0 {
@@ -261,10 +272,30 @@ func (s *Resource[T]) file(r *web.Request) *web.Response {
 	if p == "" || pathpkg.Clean(p) != p || !strings.HasPrefix(p, dir+"/") || strings.Contains(p, "..") {
 		return web.Abort(404)
 	}
+	if !s.mayFetch(r, f, p) {
+		return web.Abort(404)
+	}
 	disk := f.File.on(r)
 	switch strings.ToLower(pathpkg.Ext(p)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
 		return web.DiskFile(disk, p).WithHeader("Cache-Control", "private, max-age=3600")
 	}
 	return web.DiskDownload(disk, p, "")
+}
+
+// mayFetch says whether a file is the visitor's to see: one they uploaded and may use in a form,
+// or one that a record they may see has in a field they see.
+func (s *Resource[T]) mayFetch(r *web.Request, f Field, p string) bool {
+	if slices.Contains(uploaded(r), p) {
+		if _, ok := s.fileField(r, f.Key); ok {
+			return true
+		}
+	}
+	id := r.URL.Query().Get("record")
+	if id == "" || !f.seen(r, Edit) {
+		return false
+	}
+	r.SetPathValue("id", id)
+	m, err := s.found(r)
+	return err == nil && slices.Contains(paths(f.value(&m)), p)
 }

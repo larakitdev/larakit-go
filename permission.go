@@ -1,6 +1,9 @@
 package larakit
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // Permission is one thing that a person may be allowed to do, such as "posts.update".
 // [Panel.Can] is asked about it by name.
@@ -44,8 +47,13 @@ func (p *Panel) bindGate() {
 			p.permissions = append(p.permissions, Permission{Name: page.permission, Label: page.label, Group: "Pages"})
 		}
 	}
+	for _, page := range p.Pages {
+		for _, w := range page.widgets {
+			w.sees = p.sees
+		}
+	}
 	for _, w := range p.widgets {
-		w.gate = g
+		w.gate, w.sees = g, p.sees
 		p.permissions = append(p.permissions, Permission{Name: "widget." + w.name, Label: w.label, Group: "Dashboard"})
 	}
 	if n := p.Notifications; n != nil {
@@ -55,4 +63,10 @@ func (p *Panel) bindGate() {
 	if p.Roles != nil && p.Roles.Screen {
 		p.permissions = append(p.permissions, Permission{Name: rolesPermission, Label: "Manage roles", Group: "Roles"})
 	}
+}
+
+// sees says whether the visitor may see a screen of the panel.
+func (p *Panel) sees(ctx context.Context, name string) bool {
+	i := slices.IndexFunc(p.screens, func(s Screen) bool { return s.key() == name })
+	return i >= 0 && p.screens[i].visible(ctx)
 }

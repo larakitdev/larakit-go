@@ -74,7 +74,16 @@ func TestConformance(t *testing.T) {
 // TestRoleConformance runs the cases of the role screen. The visitor is the X-User header, and
 // X-Super makes them a super admin.
 func TestRoleConformance(t *testing.T) {
-	runCases(t, "../protocol/conformance/roles.json", client(t, func(o *laravel.Options) {
+	runCases(t, "../protocol/conformance/roles.json", roleClient(t))
+}
+
+// TestAttacks tries what someone might do to get more than they were given.
+func TestAttacks(t *testing.T) {
+	runCases(t, "../protocol/conformance/attacks.json", roleClient(t))
+}
+
+func roleClient(t *testing.T) *laraveltest.Client {
+	return client(t, func(o *laravel.Options) {
 		o.Packages[0].(*larakit.Panel).Screens = append(o.Packages[0].(*larakit.Panel).Screens, app.Users())
 		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
 			User:        func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
@@ -84,7 +93,7 @@ func TestRoleConformance(t *testing.T) {
 			// The users of the test app have no email.
 			People: larakit.People{Detail: "name"},
 		}
-	}))
+	})
 }
 
 func runCases(t *testing.T, file string, base *laraveltest.Client) {

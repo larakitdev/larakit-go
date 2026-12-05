@@ -126,7 +126,7 @@ func giveRoles(ctx context.Context, field, user string, sent []string) error {
 	if len(give)+len(take) == 0 {
 		return nil
 	}
-	if g, _ := ctx.Value(givenKey{}).(*granted); user == g.id {
+	if g, _ := ctx.Value(givenKey{}).(*granted); g != nil && samePerson(user, g.id) {
 		return invalid(field, say(ctx, "roles.ownRoles"))
 	}
 	for _, name := range give {

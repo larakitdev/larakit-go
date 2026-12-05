@@ -23,8 +23,10 @@ type Widget struct {
 	poll              time.Duration
 	allow             func(ctx context.Context) bool
 	gate              gate
-	check             func(types map[string]bool) error
-	load              func(ctx context.Context) (map[string]any, error)
+	// sees says whether the visitor may see a screen of the panel, for a List that opens one.
+	sees  func(ctx context.Context, screen string) bool
+	check func(types map[string]bool) error
+	load  func(ctx context.Context) (map[string]any, error)
 }
 
 // Stat is one number on the dashboard.
@@ -249,6 +251,10 @@ func (w *Widget) Poll(every time.Duration) *Widget { w.poll = every; return w }
 func (w *Widget) Allow(f func(ctx context.Context) bool) *Widget { w.allow = f; return w }
 
 func (w *Widget) allowed(ctx context.Context) bool {
+	// A List that opens the records of a screen shows them only to those who may see that screen.
+	if w.screen != "" && w.sees != nil && !w.sees(ctx, w.screen) {
+		return false
+	}
 	return w.gate.allows(ctx, "widget."+w.name) && (w.allow == nil || w.allow(ctx))
 }
 

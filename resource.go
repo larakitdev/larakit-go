@@ -680,7 +680,7 @@ func (s *Resource[T]) store(r *web.Request) *web.Response {
 		return bad
 	}
 	fields := s.guarded(r, Create)
-	own, err := guard(r, fields, starts(fields))
+	own, err := guard(r, fields, starts(fields), s.fields)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -728,7 +728,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	own, err := guard(r, fields, kept)
+	own, err := guard(r, fields, kept, s.fields)
 	if err != nil {
 		return web.Fail(err)
 	}
