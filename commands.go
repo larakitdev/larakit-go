@@ -220,7 +220,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	}
 	if q, found := cfg.Queue.Connections[cfg.Queue.Default]; found && q.Driver == "database" {
 		if table := cmp.Or(q.Table, "jobs"); !hasTable(table) {
-			fail("The table %s is missing, where the password reset emails wait to be sent. Add its migration and run migrate, or set QUEUE_CONNECTION to another queue.", table)
+			fail("The table %s is missing, where the password reset emails wait to be sent. Add a migration that runs queue.CreateTables and run migrate, or set QUEUE_CONNECTION to another queue.", table)
 		}
 	}
 	switch mailer := cfg.Mail.Mailer; {
