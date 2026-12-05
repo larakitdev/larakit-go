@@ -4,7 +4,9 @@ package app
 import (
 	"cmp"
 	"context"
+	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -556,6 +558,20 @@ var Migrations = []db.Migration{
 	}},
 }
 
+// lang holds language files, the same as rust/tests/testapp/lang: tr.json changes a Turkish
+// string and tlh.json is a language Larakit doesn't ship.
+//
+//go:embed lang
+var lang embed.FS
+
+func langFiles() fs.FS {
+	sub, err := fs.Sub(lang, "lang")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
 func Options() laravel.Options {
 	return laravel.Options{
 		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
@@ -574,6 +590,7 @@ func Options() laravel.Options {
 			// Tests pick the language with a header; a real app reads the user or session.
 			LocaleOf:     func(r *web.Request) string { return r.Header.Get("X-Lang") },
 			Translations: map[string]map[string]string{"tr": {"form.save": "Kaydet!"}},
+			LangFS:       langFiles(),
 			User: func(*web.Request) *larakit.Visitor {
 				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}
 			},
