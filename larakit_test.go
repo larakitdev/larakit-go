@@ -77,9 +77,10 @@ func TestRoleConformance(t *testing.T) {
 	runCases(t, "../protocol/conformance/roles.json", client(t, func(o *laravel.Options) {
 		o.Packages[0].(*larakit.Panel).Screens = append(o.Packages[0].(*larakit.Panel).Screens, app.Users())
 		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
-			User:   func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
-			Super:  func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },
-			Screen: true,
+			User:        func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
+			Super:       func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },
+			SuperAdmins: []string{"6"},
+			Screen:      true,
 			// The users of the test app have no email.
 			People: larakit.People{Detail: "name"},
 		}

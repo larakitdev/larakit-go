@@ -89,6 +89,7 @@ func (p *Panel) rolesRoutes(route *routing.Router) {
 	route.Get(at, p.listRoles)
 	route.Post(at, p.createRole)
 	route.Get(at+"/people", p.findPeople)
+	route.Get(at+"/person", p.personRoles)
 	route.Put(at+"/{role}", p.updateRole)
 	route.Delete(at+"/{role}", p.deleteRole)
 	route.Get(at+"/{role}/users", p.roleUsers)
@@ -397,4 +398,50 @@ func (p *Panel) takeRole(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"message": say(r, "roles.taken")})
+}
+
+// personRoles says what someone can do and why: whether they are a super admin, and their roles
+// with the permissions of each.
+func (p *Panel) personRoles(r *web.Request) *web.Response {
+	if !p.rolesScreen(r) {
+		return web.Abort(403)
+	}
+	user := r.URL.Query().Get("id")
+	if user == "" {
+		return web.Abort(404)
+	}
+	type held struct {
+		ID    int64  `db:"id" json:"-"`
+		Name  string `db:"name" json:"name"`
+		Label string `db:"label" json:"label"`
+		// Permissions are the role's own, also those the panel no longer has.
+		Permissions []string `db:"-" json:"permissions"`
+	}
+	roles, err := db.Select[held](r, "select "+rolesTable+".id, "+rolesTable+".name, "+rolesTable+".label from "+rolesTable+
+		" join "+membersTable+" on "+membersTable+".role_id = "+rolesTable+".id where "+membersTable+".user_id = ? order by "+rolesTable+".label, "+rolesTable+".name", user)
+	if err != nil {
+		return web.Fail(err)
+	}
+	for i := range roles {
+		if roles[i].Permissions, err = rolePermissions(r, roles[i].ID); err != nil {
+			return web.Fail(err)
+		}
+	}
+	// A super admin by the list is known for anyone; by Super only for the visitor.
+	super := slices.Contains(p.Roles.SuperAdmins, user)
+	if g, ok := r.Value(givenKey{}).(*granted); ok && g.id == user && g.super {
+		super = true
+	}
+	found, err := p.personByID(r, []string{user})
+	if err != nil {
+		return web.Fail(err)
+	}
+	if len(found) == 0 {
+		if len(roles) == 0 && !super {
+			return web.Abort(404)
+		}
+		// Someone who is no longer among the people still has their roles, so they are shown by id.
+		found = []Person{{ID: user, Name: user}}
+	}
+	return web.JSON(map[string]any{"person": found[0], "super": super, "roles": roles})
 }
