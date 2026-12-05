@@ -17,7 +17,7 @@ npx larakit install
 
 The command writes the panel to `admin/admin.go` and registers it in your application. Then `go mod tidy`
 fetches this module. The command shows every change and asks first. To do it by hand,
-`go get github.com/larakitdev/larakit-go@v0.3.0`, then:
+`go get github.com/larakitdev/larakit-go@v0.4.0`, then:
 
 ```go
 func Panel() *larakit.Panel {
