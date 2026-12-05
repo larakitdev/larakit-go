@@ -3,9 +3,11 @@ package larakit_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 
 	larakit "github.com/larakitdev/larakit-go"
+	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -82,6 +84,46 @@ func TestScreenFormSavesThroughInertia(t *testing.T) {
 		"/admin/posts/2", map[string]any{"title": "Again", "status": "draft"}).
 		AssertStatus(http.StatusSeeOther).AssertRedirect("/admin/posts/2/edit")
 	c.AssertDatabaseMissing("posts", map[string]any{"title": "Again"})
+}
+
+// An error inside a list keeps its place, items.0.sku, from the validator to the page's errors, which is
+// where Inertia's form reads it: @larakit/react shows it under the field of that row.
+func TestNestedErrorsKeepTheirPlace(t *testing.T) {
+	c := inertiaClient(t)
+	post(c.From("/admin/posts/create"), "/admin/posts", map[string]any{"title": "Tags", "status": "draft", "tags": []string{"go", "cobol"}}).
+		AssertRedirectBackWithErrors("tags.1")
+	page := c.Get("/admin/posts/create").AssertOK().JSON[map[string]any]()
+	errors, _ := dig(page, "props.errors").(map[string]any)
+	if _, ok := errors["tags.1"]; !ok || len(errors) != 1 {
+		t.Errorf("the page's errors are %v, want only tags.1", errors)
+	}
+}
+
+// A file goes to its field's uploads endpoint first; the form then sends its path as JSON, with the rest.
+// The form's own address takes no multipart body, so a file sent with it is refused, not lost silently.
+func TestFilesGoThroughTheirOwnEndpoint(t *testing.T) {
+	o := app.Options()
+	workers(&o)
+	orderMigrations(&o)
+	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
+	before := o.Middleware
+	o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
+		before(m, cfg)
+		m.Web.Append(inertia.Middleware{})
+	}
+	c := laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase, laraveltest.FakeDisk()).
+		WithHeader("X-Inertia", "true").WithHeader("Accept", "text/html, application/xhtml+xml").WithoutRedirects()
+	c.Upload("/admin/posts", url.Values{"title": {"Cover"}, "status": {"draft"}}, webtest.FakeImage("cover", "a.png", 2, 2)).
+		AssertStatus(http.StatusUnsupportedMediaType)
+
+	got := c.WithHeader("Accept", "application/json").Upload("/admin/api/posts/uploads/cover", nil, webtest.FakeImage("file", "a.png", 2, 2)).
+		AssertCreated().JSON[map[string]any]()
+	path, _ := got["value"].(string)
+	post(c, "/admin/posts", map[string]any{"title": "Cover", "status": "draft", "cover": path}).AssertStatus(http.StatusSeeOther)
+	c.AssertDatabaseHas("posts", map[string]any{"title": "Cover", "cover": path})
+	// Somebody else's path is a field error on the form.
+	post(c.From("/admin/posts/create"), "/admin/posts", map[string]any{"title": "Other", "status": "draft", "cover": "posts/theirs.png"}).
+		AssertRedirectBackWithErrors("cover")
 }
 
 // A row action runs and goes back to the list with its message.
