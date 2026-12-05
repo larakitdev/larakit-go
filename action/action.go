@@ -5,6 +5,7 @@ package action
 import (
 	"context"
 	"errors"
+	"maps"
 )
 
 // ErrNotFound means no action has the requested name.
@@ -45,6 +46,11 @@ type Info struct {
 	Submit string `json:"submitLabel,omitempty"`
 	// Cancel overrides the cancel button label in the modal.
 	Cancel string `json:"cancelLabel,omitempty"`
+	// Comp is the application's React component that draws the button, Data what it gets as data, and PartName
+	// the button's data-key in the page.
+	Comp     string         `json:"component,omitempty"`
+	Data     map[string]any `json:"props,omitempty"`
+	PartName string         `json:"partKey,omitempty"`
 }
 
 // Name is the action's name.
@@ -121,6 +127,17 @@ func (a Action[T]) ModalSubmitLabel(s string) Action[T] { a.Submit = s; return a
 // ModalCancelLabel overrides the action modal cancel button label.
 func (a Action[T]) ModalCancelLabel(s string) Action[T] { a.Cancel = s; return a }
 
+// Component draws the button with the application's own React component instead of Larakit's:
+// Component("ShipButton") is resources/js/larakit/components/ShipButton.tsx. The component gets the action, the
+// row, a function that runs it, [Action.Props] as data, and Larakit's button as Default.
+func (a Action[T]) Component(name string) Action[T] { a.Comp = name; return a }
+
+// Props is data for the button's component, which gets it as data.
+func (a Action[T]) Props(data map[string]any) Action[T] { a.Data = maps.Clone(data); return a }
+
+// PartKey is the button's data-key in the page, for CSS and tests. Without one it is the action's name.
+func (a Action[T]) PartKey(key string) Action[T] { a.PartName = key; return a }
+
 // Authorize decides whether the action may run on a model. The default allows it.
 func (a Action[T]) Authorize(check func(ctx context.Context, m *T) bool) Action[T] {
 	a.check = check
@@ -187,6 +204,15 @@ func (a Bulk[T]) ModalSubmitLabel(s string) Bulk[T] { a.Submit = s; return a }
 
 // ModalCancelLabel overrides the bulk modal cancel button label.
 func (a Bulk[T]) ModalCancelLabel(s string) Bulk[T] { a.Cancel = s; return a }
+
+// Component draws the button with the application's own React component; see [Action.Component].
+func (a Bulk[T]) Component(name string) Bulk[T] { a.Comp = name; return a }
+
+// Props is data for the button's component, which gets it as data.
+func (a Bulk[T]) Props(data map[string]any) Bulk[T] { a.Data = maps.Clone(data); return a }
+
+// PartKey is the button's data-key in the page, for CSS and tests.
+func (a Bulk[T]) PartKey(key string) Bulk[T] { a.PartName = key; return a }
 
 // Authorize decides for each model whether the action may run on it. The others are skipped.
 func (a Bulk[T]) Authorize(check func(ctx context.Context, m *T) bool) Bulk[T] {

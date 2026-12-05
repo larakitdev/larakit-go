@@ -1,40 +1,66 @@
 package larakit
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/larakitdev/larakit-go/action"
 )
 
-// A section can be drawn by the application's own component, which gets props as data.
-func TestSectionComponent(t *testing.T) {
+func shipAction() action.Action[team] {
+	return action.New("ship", "Ship", func(context.Context, *team) (string, error) { return "", nil })
+}
+
+// A group, a column, a field and an action take the same three calls, and say them in their JSON.
+func TestEveryPartTakesAComponent(t *testing.T) {
 	type input struct{ Name string }
-	r := For[team]("teams", "Teams").Form(func(in input, m *team) { m.Name = in.Name },
-		Section("Team", TextInput("name", "Name")).Component("teams/Header").Props(map[string]any{"image": "/a.svg"}),
-	)
-	items := r.formLayout()["items"].([]any)
-	g := items[0].(Group)
-	if g.Custom != "teams/Header" || g.Data["image"] != "/a.svg" {
-		t.Fatalf("the section is %+v", g)
+	r := For[team]("teams", "Teams").
+		Columns(Text("name", "Name").Component("teams/Name").Props(map[string]any{"icon": "truck"}).PartKey("teams.name")).
+		Form(func(in input, m *team) { m.Name = in.Name },
+			Section("Team", TextInput("name", "Name").Component("MoneyInput").Props(map[string]any{"currency": "TRY"})).
+				Component("teams/Header").Props(map[string]any{"image": "/a.svg"}).PartKey("teams.header"),
+		).
+		Actions(shipAction().Component("ShipButton").PartKey("teams.ship"))
+	g := r.formLayout()["items"].([]any)[0].(Group)
+	got, _ := json.Marshal(map[string]any{"group": g, "column": r.columns[0], "field": r.fields[0], "action": r.actions[0].Info})
+	for _, want := range []string{
+		`"component":"teams/Header","props":{"image":"/a.svg"},"partKey":"teams.header"`,
+		`"props":{"icon":"truck"},"component":"teams/Name","partKey":"teams.name"`,
+		`"props":{"currency":"TRY"},"component":"MoneyInput"`,
+		`"component":"ShipButton","partKey":"teams.ship"`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("%s does not have %s", got, want)
+		}
 	}
-	if got := r.components(); len(got) != 1 || got[0] != "teams/Header" {
-		t.Fatalf("components are %v", got)
+	if got := r.components(); strings.Join(got, ",") != "MoneyInput,ShipButton,teams/Header,teams/Name" {
+		t.Errorf("components are %v", got)
+	}
+	if err := checkGroupLook(Fieldset("F").Component("A"), map[string]bool{}); err != nil {
+		t.Errorf("any group takes a component: %v", err)
 	}
 
 	for _, tc := range []struct {
-		group Group
-		want  string
+		err  error
+		want string
 	}{
-		{Fieldset("F").Component("A"), "only a section has a component"},
-		{Section("S").Component("../secret"), "is not a path"},
-		{Section("S").Component("a b"), "is not a path"},
-		{Section("S").Props(map[string]any{"a": 1}), "props go to a component"},
+		{checkGroupLook(Section("S").Component("../secret"), map[string]bool{}), "section S: the component"},
+		{checkGroupLook(Section("S").PartKey("a b"), map[string]bool{}), "the key"},
+		{TextInput("total", "Total").Component("a b").checkLook(), "field total: the component"},
+		{looks("action", "ship", shipAction().PartKey("a b").Info), "action ship: the key"},
+		{checkParts(map[string]string{"sidebar": "Side"}), `there is no part "sidebar"`},
+		{checkParts(map[string]string{"brand": "../Brand"}), "part brand: the component"},
 	} {
-		err := checkGroupLook(tc.group, map[string]bool{})
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%+v: got %v, want %q", tc.group, err, tc.want)
+		if tc.err == nil || !strings.Contains(tc.err.Error(), tc.want) {
+			t.Errorf("got %v, want %q", tc.err, tc.want)
 		}
+	}
+	if err := checkParts(map[string]string{"brand": "PanelBrand"}); err != nil {
+		t.Error(err)
 	}
 	for _, ok := range []string{"OrderSection", "orders/Header", "my-thing_2"} {
 		if !componentName(ok) {
@@ -43,29 +69,28 @@ func TestSectionComponent(t *testing.T) {
 	}
 }
 
-// larakit:doctor finds a component that a screen names but the application doesn't have.
+// larakit:doctor finds a component that a screen or a layout part names but the application doesn't have.
 func TestDoctorFindsMissingComponents(t *testing.T) {
 	type input struct{ Name string }
-	p := &Panel{}
-	p.screens = append(p.screens, For[team]("teams", "Teams").Form(func(in input, m *team) {},
-		Section("Team", TextInput("name", "Name")).Component("Team"),
-		Section("More", TextInput("other", "Other")).Component("teams/More"),
-	))
+	p := &Panel{Parts: map[string]string{"brand": "PanelBrand"}}
+	p.screens = append(p.screens, For[team]("teams", "Teams").
+		Columns(Text("name", "Name").Component("teams/Name")).
+		Form(func(in input, m *team) {}, Section("Team", TextInput("name", "Name")).Component("Team")))
 	dir := t.TempDir()
 	got := componentFiles(p, dir)
-	if len(got) != 2 || got[0].level != 2 || !strings.Contains(got[0].message, filepath.Join(dir, "Team")+".tsx is missing") {
+	if len(got) != 3 || got[0].level != 2 || !strings.Contains(got[0].message, filepath.Join(dir, "Team")+".tsx is missing") {
 		t.Fatalf("got %+v", got)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "teams"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"Team.tsx", "teams/More.jsx"} {
+	for _, f := range []string{"Team.tsx", "teams/Name.jsx", "PanelBrand.tsx"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("export default () => null"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got = componentFiles(p, dir)
-	if len(got) != 1 || got[0].level != 0 || !strings.Contains(got[0].message, "2 components") {
+	if len(got) != 1 || got[0].level != 0 || !strings.Contains(got[0].message, "3 components") {
 		t.Fatalf("got %+v", got)
 	}
 	if componentFiles(&Panel{}, dir) != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 )
@@ -103,6 +104,8 @@ type Field struct {
 	HiddenIn   []string       `json:"hiddenOn,omitempty"`
 	DisabledIn []string       `json:"disabledOn,omitempty"`
 	Settings   map[string]any `json:"props,omitempty"`
+	Comp       string         `json:"component,omitempty"`
+	PartName   string         `json:"partKey,omitempty"`
 	Look       FieldLook      `json:"look,omitzero"`
 	File       *FileSettings  `json:"file,omitempty"`
 	see        func(ctx context.Context) bool
@@ -196,8 +199,17 @@ func (f Field) Boolean(yes, no string) Field {
 	return f
 }
 
-// Props sets what the component gets besides the value.
-func (f Field) Props(props map[string]any) Field { f.Settings = props; return f }
+// Component draws the field's input with the application's own React component instead of Larakit's:
+// Component("MoneyInput") is resources/js/larakit/components/MoneyInput.tsx. Larakit keeps the label and the
+// error; the component gets the value, a function to set it, [Field.Props] as data, and Larakit's input as
+// Default. larakit:doctor checks that the file is there.
+func (f Field) Component(name string) Field { f.Comp = name; return f }
+
+// Props is data for the field's component, which gets it as data.
+func (f Field) Props(props map[string]any) Field { f.Settings = maps.Clone(props); return f }
+
+// PartKey is the field's data-key in the page, for CSS and tests. Without one it is the field's key.
+func (f Field) PartKey(key string) Field { f.PartName = key; return f }
 
 // Default is what a new record starts with: a list with Multiple, true or false for a checkbox.
 func (f Field) Default(v any) Field { f.Start = v; return f }
@@ -487,6 +499,9 @@ func (f Field) Length(n int) Field { f.Look.Length = n; return f }
 func (f Field) SubmitOnCompletion() Field { f.Look.SubmitOnCompletion = true; return f }
 
 func (f Field) checkLook() error {
+	if err := checkCustom("field "+f.Key, f.Comp, f.PartName); err != nil {
+		return err
+	}
 	if f.fileErr != nil {
 		return f.fileErr
 	}

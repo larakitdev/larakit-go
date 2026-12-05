@@ -132,6 +132,9 @@ func (b Button) check(name string) error {
 
 // looks checks how an action's button looks.
 func looks(kind, name string, i action.Info) error {
+	if err := checkCustom(fmt.Sprintf("%s %s", kind, name), i.Comp, i.PartName); err != nil {
+		return err
+	}
 	if err := checkButtonStyle(fmt.Sprintf("%s %q", kind, name), i.Tone, i.Style, i.BtnSize); err != nil {
 		return err
 	}
@@ -456,6 +459,7 @@ func (s *Resource[T]) prepare() error {
 	seen := map[string]bool{}
 	for i := range s.columns {
 		c := &s.columns[i]
+		errs = append(errs, checkCustom("column "+c.Key, c.Comp, c.PartName))
 		err := c.prepare(t)
 		errs = append(errs, err)
 		if err != nil {
