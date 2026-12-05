@@ -56,6 +56,7 @@ type manifest struct {
 	Pages     []string `json:"pages"`
 	Bars      []string `json:"bars"`
 	Replaces  []string `json:"replaces"`
+	Hooks     []string `json:"hooks"`
 }
 
 var (
@@ -111,6 +112,11 @@ func (p *Plugin) prepare() error {
 		}
 		if slices.Contains(m.Replaces[:i], part) {
 			return fail("it replaces %s twice", part)
+		}
+	}
+	for _, hook := range m.Hooks {
+		if !slices.Contains(Hooks, hook) {
+			return fail("%q is not a render hook", hook)
 		}
 	}
 	for _, name := range components {

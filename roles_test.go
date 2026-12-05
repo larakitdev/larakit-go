@@ -10,6 +10,7 @@ import (
 
 	larakit "github.com/larakitdev/larakit-go"
 	laravel "go.laravel.com"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/schema"
 	"go.laravel.com/web"
@@ -123,4 +124,43 @@ func TestUnreadableRolesGiveNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.WithHeader("X-User", "7").GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
+}
+
+func TestDeleteRoleCleansUpChildRows(t *testing.T) {
+	c := withRoles(t)
+	ctx := c.Context()
+	if err := larakit.SaveRole(ctx, larakit.Role{Name: "editor", Label: "Editor", Permissions: []string{"posts.view", "posts.update"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"7", "8"} {
+		if err := larakit.GiveRole(ctx, user, "editor"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, err := db.Table("larakit_roles").Where("name", "=", "editor").Value[int64](ctx, "id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.Table("larakit_role_permissions").Where("role_id", "=", id).Count(ctx); err != nil || n != 2 {
+		t.Fatalf("permissions before delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_users").Where("role_id", "=", id).Count(ctx); err != nil || n != 2 {
+		t.Fatalf("members before delete = %d, %v", n, err)
+	}
+
+	if err := larakit.DeleteRole(ctx, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.Table("larakit_roles").Where("id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("roles after delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_permissions").Where("role_id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("permission orphans after delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_users").Where("role_id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("member orphans after delete = %d, %v", n, err)
+	}
+	if err := larakit.DeleteRole(ctx, "missing"); err != nil {
+		t.Errorf("deleting missing role returned %v", err)
+	}
 }

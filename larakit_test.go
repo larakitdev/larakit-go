@@ -295,6 +295,34 @@ func TestGlobalSearchNeedsASearchableColumn(t *testing.T) {
 	}
 }
 
+func TestShowCanViewRecordWithRelations(t *testing.T) {
+	queries := 0
+	c := client(t, func(o *laravel.Options) {
+		o.QueryListener = func(_ context.Context, q db.ExecutedQuery) {
+			if strings.Contains(q.SQL, "posts") && !strings.Contains(q.SQL, "post_topic") {
+				queries++
+			}
+		}
+		p := o.Packages[0].(*larakit.Panel)
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				p.Screens[i] = posts.AllowViewRecord(func(_ context.Context, post *app.Post) bool {
+					return post.User != nil && post.User.Name == "Ada"
+				})
+			}
+		}
+	})
+	queries = 0
+	body := c.GetJSON("/admin/api/posts/1").AssertOK().JSON[any]()
+	if got := dig(body, "cells.user.name"); got != "Ada" {
+		t.Errorf("cells.user.name = %v, want Ada", got)
+	}
+	if queries != 1 {
+		t.Errorf("show ran %d posts queries, want 1", queries)
+	}
+	c.GetJSON("/admin/api/posts/30").AssertNotFound()
+}
+
 // protocolFile reads a file of the shared protocol, which only the Larakit repository has: the
 // read-only larakit-go copy skips the tests that need it.
 func protocolFile(t *testing.T, path string) ([]byte, error) {

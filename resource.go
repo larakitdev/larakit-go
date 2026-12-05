@@ -3,20 +3,15 @@ package larakit
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/larakitdev/larakit-go/action"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
 
@@ -25,43 +20,7 @@ const (
 	maxPageSize = 500
 )
 
-var (
-	columnTypes = []string{"text", "badge", "boolean", "image", "color"}
-	widgetTypes = []string{"stats", "bar", "line", "column", "doughnut", "list"}
-)
-
-// Column is one table column.
-type Column struct {
-	Key       string         `json:"key"`
-	Label     string         `json:"label"`
-	Type      string         `json:"type"`
-	CanSort   bool           `json:"sortable"`
-	CanSearch bool           `json:"searchable"`
-	Settings  map[string]any `json:"props,omitempty"`
-	Look      Look           `json:"look,omitzero"`
-	path      path
-	place     place
-	below     string
-	under     path
-}
-
-// Text shows a column, such as "title" or "user.name".
-func Text(key, label string) Column { return Column{Key: key, Label: label, Type: "text"} }
-
-// Badge shows a column as a badge.
-func Badge(key, label string) Column { return Column{Key: key, Label: label, Type: "badge"} }
-
-// Custom shows a column with a plugin's component. kind is "plugin/name".
-func Custom(kind, key, label string) Column { return Column{Key: key, Label: label, Type: kind} }
-
-// Props sets what the component gets besides the value.
-func (c Column) Props(props map[string]any) Column { c.Settings = props; return c }
-
-// Sortable lets users sort by the column.
-func (c Column) Sortable() Column { c.CanSort = true; return c }
-
-// Searchable includes the column in search.
-func (c Column) Searchable() Column { c.CanSearch = true; return c }
+var widgetTypes = []string{"stats", "bar", "line", "column", "doughnut", "pie", "area", "list"}
 
 // Resource is a screen for one model.
 type Resource[T any] struct {
@@ -93,27 +52,46 @@ type Resource[T any] struct {
 	formColumns int
 	formWidth   string
 	count       func(ctx context.Context) (int, error)
-	pages       []*Page
+	pages           []*Page
+	tabs            []TableTab[T]
+	groups          []GroupBy
+	groupPlaces     map[string]place
+	defaultGroup    string
+	defaultGroupDir string
+	groupDirErr     error
+	cellUpdaters    map[string]func(ctx context.Context, m *T, value any) error
+	cellAllows      map[string]func(ctx context.Context, m *T) bool
+	infolist        *InfolistSpec
+	relations       []RelationSpec[T]
 }
 
 // tableLook is how the table looks.
 type tableLook struct {
-	Striped     bool    `json:"striped,omitzero"`
-	IconActions bool    `json:"iconActions,omitzero"`
-	TextButtons bool    `json:"textButtons,omitzero"`
-	Poll        int     `json:"poll,omitzero"`
-	Empty       string  `json:"empty,omitzero"`
-	Description string  `json:"emptyDescription,omitzero"`
-	View        *Button `json:"viewButton,omitempty"`
-	Edit        *Button `json:"editButton,omitempty"`
+	Striped       bool          `json:"striped,omitzero"`
+	IconActions   bool          `json:"iconActions,omitzero"`
+	TextButtons   bool          `json:"textButtons,omitzero"`
+	Poll          int           `json:"poll,omitzero"`
+	Empty         string        `json:"empty,omitzero"`
+	Description   string        `json:"emptyDescription,omitzero"`
+	View          *Button       `json:"viewButton,omitempty"`
+	Edit          *Button       `json:"editButton,omitempty"`
+	Reorderable   string        `json:"reorderable,omitzero"`
+	Exportable    bool          `json:"exportable,omitzero"`
+	Importable    *importConfig `json:"importable,omitempty"`
+	DeferFilters  bool          `json:"deferFilters,omitzero"`
+	FiltersLayout string        `json:"filtersLayout,omitzero"`
 }
 
 // Button changes a row's View or Edit button. Fields left empty keep what it has.
 type Button struct {
 	Label string `json:"label,omitempty"`
 	Icon  string `json:"icon,omitempty"`
-	// Color is the color of the icon and text: gray, primary, info, success, warning or danger.
+	// Color is the color of the icon and text: gray, primary, info, success, warning, danger, indigo, purple, rose, orange, teal or cyan.
 	Color string `json:"color,omitempty"`
+	// Variant is the button style: solid, soft, outline, ghost or link.
+	Variant string `json:"variant,omitempty"`
+	// Size is the button size: xs, sm, md or lg.
+	Size string `json:"size,omitempty"`
 	// IconOnly shows only the icon, with the label as its tooltip.
 	IconOnly bool `json:"iconOnly,omitzero"`
 	// NoIcon shows only the label.
@@ -122,9 +100,29 @@ type Button struct {
 	InMenu bool `json:"inMenu,omitzero"`
 }
 
+func checkTone(subject, field, color string) error {
+	if color != "" && !slices.Contains(tones, color) {
+		return fmt.Errorf("larakit: %s has no %s %q", subject, field, color)
+	}
+	return nil
+}
+
+func checkButtonStyle(subject, color, variant, size string) error {
+	if err := checkTone(subject, "color", color); err != nil {
+		return err
+	}
+	if variant != "" && !slices.Contains(buttonVariants, variant) {
+		return fmt.Errorf("larakit: %s has no variant %q", subject, variant)
+	}
+	if size != "" && !slices.Contains(buttonSizes, size) {
+		return fmt.Errorf("larakit: %s has no size %q", subject, size)
+	}
+	return nil
+}
+
 func (b Button) check(name string) error {
-	if b.Color != "" && !slices.Contains(tones, b.Color) {
-		return fmt.Errorf("larakit: the %s button has no color %q", name, b.Color)
+	if err := checkButtonStyle("the "+name+" button", b.Color, b.Variant, b.Size); err != nil {
+		return err
 	}
 	if b.IconOnly && b.NoIcon {
 		return fmt.Errorf("larakit: the %s button can't be both an icon only and have no icon", name)
@@ -134,11 +132,14 @@ func (b Button) check(name string) error {
 
 // looks checks how an action's button looks.
 func looks(kind, name string, i action.Info) error {
-	if i.Tone != "" && !slices.Contains(tones, i.Tone) {
-		return fmt.Errorf("larakit: %s %q has no color %q", kind, name, i.Tone)
+	if err := checkButtonStyle(fmt.Sprintf("%s %q", kind, name), i.Tone, i.Style, i.BtnSize); err != nil {
+		return err
 	}
 	if i.Bare && i.Symbol == "" {
 		return fmt.Errorf("larakit: %s %q shows only its icon, so it needs one", kind, name)
+	}
+	if i.Width != "" && !slices.Contains([]string{"sm", "md", "lg", "xl", "2xl", "full"}, i.Width) {
+		return fmt.Errorf("larakit: %s %q has no modal width %q", kind, name, i.Width)
 	}
 	return nil
 }
@@ -159,6 +160,42 @@ func (s *Resource[T]) BulkActions(a ...action.Bulk[T]) *Resource[T] { s.bulkActi
 
 // Filters sets how users can narrow the table down.
 func (s *Resource[T]) Filters(f ...Filter[T]) *Resource[T] { s.filters = f; return s }
+
+// Tabs adds quick-filter tabs above the table.
+func (s *Resource[T]) Tabs(tabs ...TableTab[T]) *Resource[T] {
+	s.tabs = slices.Clone(tabs)
+	return s
+}
+
+// DeferFilters waits to apply filter changes until the user submits them.
+func (s *Resource[T]) DeferFilters() *Resource[T] {
+	s.table.DeferFilters = true
+	return s
+}
+
+// FiltersLayout sets how filters are shown: "popover", "above", or "modal".
+func (s *Resource[T]) FiltersLayout(layout string) *Resource[T] {
+	s.table.FiltersLayout = layout
+	return s
+}
+
+// UpdateCell sets a custom saver for an inline editable column.
+func (s *Resource[T]) UpdateCell(column string, fn func(ctx context.Context, m *T, value any) error) *Resource[T] {
+	if s.cellUpdaters == nil {
+		s.cellUpdaters = map[string]func(ctx context.Context, m *T, value any) error{}
+	}
+	s.cellUpdaters[column] = fn
+	return s
+}
+
+// AllowEditCell decides whether a visitor may edit a specific inline column on a row.
+func (s *Resource[T]) AllowEditCell(column string, fn func(ctx context.Context, m *T) bool) *Resource[T] {
+	if s.cellAllows == nil {
+		s.cellAllows = map[string]func(ctx context.Context, m *T) bool{}
+	}
+	s.cellAllows[column] = fn
+	return s
+}
 
 // Query limits which records the screen can reach at all: to list, edit, and run actions on.
 func (s *Resource[T]) Query(query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) *Resource[T] {
@@ -221,18 +258,45 @@ func (s *Resource[T]) EditButton(b Button) *Resource[T] { s.table.Edit = &b; ret
 // icons are the names of the icons that the screen uses.
 func (s *Resource[T]) icons() []string {
 	names := []string{s.icon}
+	for _, c := range s.columns {
+		names = append(names, c.Look.Icon)
+		if c.Edit != nil {
+			for _, o := range c.Edit.Options {
+				names = append(names, o.Icon)
+			}
+		}
+	}
+	for _, t := range s.tabs {
+		names = append(names, t.Symbol)
+	}
 	for _, a := range s.actions {
 		names = append(names, a.Symbol)
+		if fields, ok := a.Form.([]Field); ok {
+			names = append(names, fieldIcons(fields)...)
+		}
 	}
 	for _, a := range s.bulkActions {
 		names = append(names, a.Symbol)
 	}
 	for _, a := range s.headers {
 		names = append(names, a.Symbol)
+		if fields, ok := a.Form.([]Field); ok {
+			names = append(names, fieldIcons(fields)...)
+		}
 	}
 	for _, b := range []*Button{s.table.View, s.table.Edit} {
 		if b != nil {
 			names = append(names, b.Icon)
+		}
+	}
+	names = append(names, itemIcons(s.items)...)
+	if s.infolist != nil {
+		names = append(names, infolistItemIcons(s.infolist.items)...)
+	}
+	for _, rel := range s.relations {
+		if rel != nil {
+			names = append(names, rel.relIcon())
+			names = append(names, rel.relIcons()...)
 		}
 	}
 	for _, p := range s.pages {
@@ -260,6 +324,9 @@ func (s *Resource[T]) scope(ctx context.Context) *model.Builder[T] {
 	q := model.Query[T]()
 	if s.query != nil {
 		q = s.query(ctx, q)
+	}
+	if extra, ok := ctx.Value(scopeKey[T]{res: s}).(func(context.Context, *model.Builder[T]) *model.Builder[T]); ok && extra != nil {
+		q = extra(ctx, q)
 	}
 	return q
 }
@@ -316,7 +383,15 @@ func (s *Resource[T]) visible(ctx context.Context) bool {
 	return s.gate.allows(ctx, s.name+".view") && (s.view == nil || s.view(ctx))
 }
 
-func (s *Resource[T]) bind(g gate) { s.gate = g; s.bindPages(g) }
+func (s *Resource[T]) bind(g gate) {
+	s.gate = g
+	s.bindPages(g)
+	for _, rel := range s.relations {
+		if rel != nil {
+			rel.bind(g)
+		}
+	}
+}
 
 // bulkPermission is the permission of a bulk action. One that has a single action of the
 // same name, such as delete, shares its permission.
@@ -327,11 +402,17 @@ func (s *Resource[T]) bulkPermission(name string) string {
 	return s.name + ".bulk." + name
 }
 
+func (s *Resource[T]) hasEditable() bool {
+	return slices.ContainsFunc(s.columns, func(c Column) bool { return c.Edit != nil })
+}
+
 func (s *Resource[T]) permissions() []Permission {
 	s.addDelete()
 	list := []Permission{{Name: s.name + ".view", Label: "View", Group: s.label}}
 	if s.read != nil {
 		list = append(list, Permission{Name: s.name + ".create", Label: "Create", Group: s.label}, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
+	} else if s.hasEditable() || s.table.Reorderable != "" {
+		list = append(list, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
 	}
 	for _, a := range s.actions {
 		list = append(list, Permission{Name: s.name + ".action." + a.Name(), Label: a.Text, Group: s.label})
@@ -344,22 +425,17 @@ func (s *Resource[T]) permissions() []Permission {
 			list = append(list, Permission{Name: name, Label: a.Text, Group: s.label})
 		}
 	}
-	return append(list, s.bindPages(s.gate)...)
+	list = append(list, s.bindPages(s.gate)...)
+	for _, rel := range s.relations {
+		if rel != nil {
+			list = append(list, rel.permissions()...)
+		}
+	}
+	return list
 }
 
 func (s *Resource[T]) canViewRecord(ctx context.Context, m *T) bool {
 	return s.viewRecord == nil || s.viewRecord(ctx, m)
-}
-
-// found reads the record of the address, as long as the visitor may see it.
-func (s *Resource[T]) found(r *web.Request) (T, error) {
-	q := s.scope(r)
-	m, err := q.FromRoute(r, "id")
-	if err == nil && !s.canViewRecord(r, &m) {
-		var none T
-		return none, web.Errorf(404, "")
-	}
-	return m, err
 }
 
 func (s *Resource[T]) canCreate(ctx context.Context) bool {
@@ -374,6 +450,7 @@ func (s *Resource[T]) prepare() error {
 	s.addDelete()
 	t := reflect.TypeFor[T]()
 	var errs []error
+	s.with = nil
 	seen := map[string]bool{}
 	for i := range s.columns {
 		c := &s.columns[i]
@@ -382,18 +459,31 @@ func (s *Resource[T]) prepare() error {
 		if err != nil {
 			continue
 		}
-		if c.CanSort || c.CanSearch {
+		if c.CanSort || c.CanSearch || len(c.Summaries) > 0 {
 			c.place, err = locate(t, c.Key)
 			if err == nil && c.CanSearch && !c.place.text {
 				err = fmt.Errorf("larakit: %q is not text, so it can't be searched", c.Key)
 			}
 			errs = append(errs, err)
 		}
+		if c.Edit != nil {
+			errs = append(errs, checkEditableModelType(c, t, s.cellUpdaters[c.Key] != nil))
+		}
 		for _, rel := range c.relations() {
 			if !seen[rel] {
 				seen[rel] = true
 				s.with = append(s.with, rel)
 			}
+		}
+	}
+	for key, fn := range s.cellUpdaters {
+		if fn == nil || !slices.ContainsFunc(s.columns, func(c Column) bool { return c.Key == key && c.Edit != nil }) {
+			errs = append(errs, fmt.Errorf("larakit: %s: UpdateCell %q must name an editable column with a non-nil function", s.name, key))
+		}
+	}
+	for key, fn := range s.cellAllows {
+		if fn == nil || !slices.ContainsFunc(s.columns, func(c Column) bool { return c.Key == key && c.Edit != nil }) {
+			errs = append(errs, fmt.Errorf("larakit: %s: AllowEditCell %q must name an editable column with a non-nil function", s.name, key))
 		}
 	}
 	for i := range s.fields {
@@ -405,11 +495,21 @@ func (s *Resource[T]) prepare() error {
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
 	}
 	errs = append(errs, s.checkForm())
+	if s.infolist != nil {
+		with, err := s.infolist.prepare(t, s.name)
+		errs = append(errs, err)
+		for _, rel := range with {
+			if !seen[rel] {
+				seen[rel] = true
+				s.with = append(s.with, rel)
+			}
+		}
+	}
 	if s.global && !slices.ContainsFunc(s.columns, func(c Column) bool { return c.CanSearch }) {
 		errs = append(errs, fmt.Errorf("larakit: %s is globally searchable, so it needs a searchable column", s.name))
 	}
-	if s.viewable && len(s.fields) == 0 {
-		errs = append(errs, fmt.Errorf("larakit: %s is viewable, so it needs a form", s.name))
+	if s.viewable && len(s.fields) == 0 && s.infolist == nil {
+		errs = append(errs, fmt.Errorf("larakit: %s is viewable, so it needs a form or an infolist", s.name))
 	}
 	names := map[string]bool{}
 	for _, a := range s.actions {
@@ -464,11 +564,33 @@ func (s *Resource[T]) prepare() error {
 	if !slices.Contains(s.sizes, s.size) {
 		errs = append(errs, fmt.Errorf("larakit: %s: PerPage does not have %d", s.name, s.size))
 	}
+	if s.table.FiltersLayout != "" && !slices.Contains([]string{"popover", "above", "modal"}, s.table.FiltersLayout) {
+		errs = append(errs, fmt.Errorf("larakit: %s: unknown filters layout %q", s.name, s.table.FiltersLayout))
+	}
+	errs = append(errs, validateTabs(s.name, s.tabs, true, false), s.checkGroups(t), s.checkReorderable(t), s.checkImportable())
+	seenRels := map[string]bool{}
+	for _, rel := range s.relations {
+		if rel == nil {
+			errs = append(errs, fmt.Errorf("larakit: %s has a nil relation manager", s.name))
+			continue
+		}
+		if seenRels[rel.relName()] {
+			errs = append(errs, fmt.Errorf("larakit: %s has two relations named %q", s.name, rel.relName()))
+			continue
+		}
+		seenRels[rel.relName()] = true
+		errs = append(errs, rel.prepare(s.name))
+	}
 	return errors.Join(errs...)
 }
 
 func (s *Resource[T]) check(types map[string]bool) error {
 	errs := []error{s.checkPages(types)}
+	for _, rel := range s.relations {
+		if rel != nil {
+			errs = append(errs, rel.check(types))
+		}
+	}
 	for _, c := range s.columns {
 		errs = append(errs, checkType(types, columnTypes, "column", c.Type))
 	}
@@ -478,14 +600,7 @@ func (s *Resource[T]) check(types map[string]bool) error {
 	for _, a := range s.headers {
 		errs = append(errs, checkAsk(a.Name(), a.Form, types))
 	}
-	for _, f := range s.fields {
-		errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
-		if n := f.Choosing.New; n != nil {
-			for _, f := range n.Fields {
-				errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
-			}
-		}
-	}
+	errs = append(errs, checkFieldTypes(types, s.fields))
 	return errors.Join(errs...)
 }
 
@@ -516,325 +631,23 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	if len(s.pages) > 0 {
 		out["pages"] = s.definePages(ctx)
 	}
+	if len(s.tabs) > 0 {
+		out["tabs"] = s.tabs
+	}
+	if len(s.groups) > 0 {
+		out["groups"] = s.groups
+		if s.defaultGroup != "" {
+			out["defaultGroup"] = s.defaultGroup
+			out["defaultGroupDir"] = cmp.Or(s.defaultGroupDir, "asc")
+		}
+	}
+	if s.infolist != nil {
+		out["infolist"] = s.infolist.define(ctx)
+	}
+	if rels := s.defineRelations(ctx); len(rels) > 0 {
+		out["relations"] = rels
+	}
 	return out
-}
-
-func (s *Resource[T]) can(ctx context.Context, m *T) map[string]any {
-	names := []string{}
-	for _, a := range s.actions {
-		if s.gate.allows(ctx, s.name+".action."+a.Name()) && a.Allowed(ctx, m) {
-			names = append(names, a.Name())
-		}
-	}
-	bulk := []string{}
-	for _, a := range s.bulkActions {
-		if s.gate.allows(ctx, s.bulkPermission(a.Name())) && a.Allowed(ctx, m) {
-			bulk = append(bulk, a.Name())
-		}
-	}
-	return map[string]any{"update": s.canUpdate(ctx, m), "actions": names, "bulk": bulk}
-}
-
-func id[T any](m *T) string { return fmt.Sprint(model.Keys([]T{*m})[0]) }
-
-// found is how many records of a screen the panel's search shows.
-const found = 5
-
-// lookup finds a few records for the panel's search, newest first. It is nil when the screen is
-// not searched or the visitor may not see it.
-func (s *Resource[T]) lookup(r *web.Request, text string) (map[string]any, error) {
-	if !s.global || !s.visible(r) {
-		return nil, nil
-	}
-	pattern, dialect := like(text), db.From(r).Dialect()
-	b := s.start(r).WhereGroup(func(g *model.Builder[T]) *model.Builder[T] {
-		for _, c := range s.columns {
-			if c.CanSearch {
-				g = search(g, c.place, dialect, pattern)
-			}
-		}
-		return g
-	})
-	items, err := b.OrderByDesc(s.keyColumn()).Limit(found).Get(r)
-	if err != nil {
-		return nil, err
-	}
-	results := make([]map[string]any, 0, len(items))
-	for i := range items {
-		m := &items[i]
-		if !s.canViewRecord(r, m) {
-			continue
-		}
-		cells := map[string]any{}
-		var said []string
-		for _, c := range s.columns {
-			if c.CanSearch {
-				c.put(cells, m)
-				if v := cells[c.Key]; v != nil && fmt.Sprint(v) != "" {
-					said = append(said, fmt.Sprint(v))
-				}
-			}
-		}
-		if len(said) == 0 {
-			said = []string{"#" + id(m)}
-		}
-		results = append(results, map[string]any{"id": id(m), "title": said[0], "details": said[1:]})
-	}
-	return map[string]any{"screen": s.name, "label": s.label, "results": results}, nil
-}
-
-func (s *Resource[T]) index(r *web.Request) *web.Response {
-	q := r.URL.Query()
-	size := s.size
-	if text := q.Get("perPage"); text != "" {
-		n, err := strconv.Atoi(text)
-		if err != nil || !slices.Contains(s.sizes, n) {
-			return web.Invalid("perPage", "This is not one of the sizes.")
-		}
-		size = n
-	}
-	b, bad := s.narrow(r, r, s.start(r))
-	if bad != nil {
-		return bad
-	}
-	desc := false
-	if sort := cmp.Or(q.Get("sort"), s.sort); sort != "" {
-		var key string
-		key, desc = strings.CutPrefix(sort, "-")
-		i := slices.IndexFunc(s.columns, func(c Column) bool { return c.CanSort && c.Key == key })
-		if i < 0 {
-			return web.Invalid("sort", "This column can't be sorted.")
-		}
-		b = order(b, s.columns[i].place, desc)
-	}
-	// The key makes the order, and so the pages, stable. It goes the same way, so one index serves both.
-	if desc {
-		b = b.OrderByDesc(s.keyColumn())
-	} else {
-		b = b.OrderBy(s.keyColumn())
-	}
-	page, err := b.Paginate(r, r.Page(size))
-	if err != nil {
-		return web.Fail(err)
-	}
-	rows := make([]map[string]any, 0, size)
-	items := page.Items()
-	for i := range items {
-		m := &items[i]
-		if !s.canViewRecord(r, m) {
-			continue
-		}
-		cells := make(map[string]any, len(s.columns))
-		for _, c := range s.columns {
-			c.put(cells, m)
-		}
-		rows = append(rows, map[string]any{"id": id(m), "cells": cells, "can": s.can(r, m)})
-	}
-	return web.JSON(map[string]any{"data": rows, "total": page.Total(), "page": page.CurrentPage(), "lastPage": page.LastPage()})
-}
-
-func (s *Resource[T]) show(r *web.Request) *web.Response {
-	m, err := s.found(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := s.loadLinks(r, &m); err != nil {
-		return web.Fail(err)
-	}
-	version, values, err := s.state(r, &m)
-	if err != nil {
-		return web.Fail(err)
-	}
-	// The cells show it as the table does, such as on a view page.
-	cells := make(map[string]any, len(s.columns))
-	if len(s.with) > 0 {
-		shown, err := s.start(r).FromRoute(r, "id")
-		if err != nil {
-			return web.Fail(err)
-		}
-		m = shown
-	}
-	for _, c := range s.columns {
-		c.put(cells, &m)
-	}
-	return web.JSON(map[string]any{"id": id(&m), "version": version, "values": values, "cells": cells, "can": s.can(r, &m)})
-}
-
-func (s *Resource[T]) store(r *web.Request) *web.Response {
-	if !s.canCreate(r) {
-		return web.Abort(403)
-	}
-	var m T
-	if bad := s.checkFiles(r, nil); bad != nil {
-		return bad
-	}
-	fields := s.guarded(r, Create)
-	own, err := guard(r, fields, starts(fields))
-	if err != nil {
-		return web.Fail(err)
-	}
-	fill, err := s.read(own)
-	if err != nil {
-		return web.Fail(err)
-	}
-	fill(&m)
-	if err := db.Transaction(r, func(ctx context.Context) error {
-		if err := model.Create(ctx, &m); err != nil {
-			return err
-		}
-		return s.saveLinks(ctx, &m)
-	}); err != nil {
-		return web.Fail(err)
-	}
-	return web.Created(map[string]any{"id": id(&m)})
-}
-
-func (s *Resource[T]) edit(r *web.Request) *web.Response {
-	m, err := s.found(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if !s.canUpdate(r, &m) {
-		return web.Abort(403)
-	}
-	had := r.Header.Get("X-Larakit-Version")
-	if had == "" {
-		return web.Abort(428)
-	}
-	if bad := s.checkFiles(r, &m); bad != nil {
-		return bad
-	}
-	fields := s.guarded(r, Edit)
-	if len(fields) > 0 {
-		if err := s.loadLinks(r, &m); err != nil {
-			return web.Fail(err)
-		}
-	}
-	kept, before, err := held(fields, &m)
-	if err != nil {
-		return web.Fail(err)
-	}
-	own, err := guard(r, fields, kept)
-	if err != nil {
-		return web.Fail(err)
-	}
-	// Validation reads the body, so it must not run while the row is locked.
-	fill, err := s.read(own)
-	if err != nil {
-		return web.Fail(err)
-	}
-	var now string
-	var values map[string]any
-	stale := false
-	key := m
-	// The lock keeps other writers out between the check and the write.
-	err = db.Transaction(r, func(ctx context.Context) error {
-		m, err := s.scope(ctx).LockForUpdate().Find(ctx, model.Keys([]T{key})[0])
-		if err != nil {
-			return err
-		}
-		if !s.canViewRecord(ctx, &m) {
-			return web.Errorf(404, "")
-		}
-		if !s.canUpdate(ctx, &m) {
-			return web.Errorf(403, "")
-		}
-		if err := s.loadLinks(ctx, &m); err != nil {
-			return err
-		}
-		_, after, err := held(fields, &m)
-		if err != nil {
-			return err
-		}
-		now, values, err = s.state(ctx, &m)
-		// The kept values are written back, so they must still be the same.
-		if stale = now != had || after != before; err != nil || stale {
-			return err
-		}
-		files := s.stored(&m)
-		fill(&m)
-		if err := model.Save(ctx, &m); err != nil {
-			return err
-		}
-		if err := s.saveLinks(ctx, &m); err != nil {
-			return err
-		}
-		// Files the record let go of are deleted once the change is saved.
-		return db.AfterCommit(ctx, func(ctx context.Context) error { s.letGo(ctx, files, &m); return nil })
-	})
-	if err != nil {
-		return web.Fail(err)
-	}
-	if stale {
-		return web.JSON(map[string]any{"message": "Someone else changed this record.", "version": now, "values": values}).WithStatus(409)
-	}
-	return web.JSON(map[string]any{"id": id(&m)})
-}
-
-// state reads the form values that this visitor sees, and a version that changes with them.
-func (s *Resource[T]) state(ctx context.Context, m *T) (string, map[string]any, error) {
-	values := make(map[string]any, len(s.fields))
-	for _, f := range s.fields {
-		if f.seen(ctx, Edit) && !f.secret() {
-			values[f.Key] = f.value(m)
-		}
-	}
-	raw, err := json.Marshal(values)
-	if err != nil {
-		return "", nil, err
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(raw)), values, nil
-}
-
-func (s *Resource[T]) act(r *web.Request) *web.Response {
-	m, err := s.found(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	name := r.PathValue("action")
-	if !s.gate.allows(r, s.name+".action."+name) && slices.ContainsFunc(s.actions, func(a action.Action[T]) bool { return a.Name() == name }) {
-		return web.Abort(403)
-	}
-	msg, err := action.Execute(r, s.actions, name, &m)
-	switch {
-	case errors.Is(err, action.ErrNotFound):
-		return web.Abort(404)
-	case errors.Is(err, action.ErrForbidden):
-		return web.Abort(403)
-	case err != nil:
-		return web.Fail(err)
-	}
-	return web.JSON(map[string]any{"message": msg})
-}
-
-func (s *Resource[T]) routes(route *routing.Router, prefix string) {
-	base := prefix + "/api/" + s.name
-	// Every address of the screen is closed to those who may not see it.
-	seen := func(h func(r *web.Request) *web.Response) func(r *web.Request) *web.Response {
-		return func(r *web.Request) *web.Response {
-			if !s.visible(r) {
-				return web.Abort(403)
-			}
-			return h(r)
-		}
-	}
-	route.Get(base, seen(s.index))
-	route.Post(base, seen(s.store))
-	route.Get(base+"/filters/{filter}", seen(s.filterChoices))
-	route.Post(base+"/bulk/{action}", seen(s.bulk))
-	route.Post(base+"/actions/{action}", seen(s.headerAct))
-	route.Post(base+"/uploads/{field}", seen(s.upload))
-	route.Get(base+"/files/{field}", seen(s.file))
-	route.Get(base+"/options/{field}", seen(s.choose))
-	route.Post(base+"/options/{field}", seen(s.addChoice))
-	route.Get(base+"/{id}", seen(s.show))
-	route.Put(base+"/{id}", seen(s.edit))
-	route.Post(base+"/{id}/actions/{action}", seen(s.act))
-	for _, p := range s.pages {
-		at := base + "/{id}/pages/" + p.name
-		route.Get(at+"/widgets/{widget}", seen(s.onRecord(p, (*Page).widget)))
-		route.Post(at+"/actions/{action}", seen(s.onRecord(p, (*Page).act)))
-	}
 }
 
 func (s *Resource[T]) key() string { return s.name }

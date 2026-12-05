@@ -97,7 +97,10 @@ func (p *Page) prepare(types map[string]bool) error {
 func (p *Page) icons() []string {
 	names := []string{p.icon}
 	for _, a := range p.actions {
-		names = append(names, a.Symbol)
+		names = append(names, actionIcons(a.Info)...)
+	}
+	if p.form != nil {
+		names = append(names, itemIcons(p.form.items)...)
 	}
 	return names
 }
@@ -164,7 +167,7 @@ func (p *Page) widget(r *web.Request) *web.Response {
 	if w.allow != nil && !w.allow(r) {
 		return web.Abort(403)
 	}
-	data, err := w.load(r)
+	data, err := w.execute(r, nil)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -175,21 +178,7 @@ func (p *Page) act(r *web.Request) *web.Response {
 	if !p.allowed(r) {
 		return web.Abort(403)
 	}
-	name := r.PathValue("action")
-	if !slices.ContainsFunc(p.actions, func(a action.Action[None]) bool { return a.Name() == name }) {
-		return web.Abort(404)
-	}
-	if !p.gate.allows(r, p.permission+".action."+name) {
-		return web.Abort(403)
-	}
-	msg, err := action.Execute(r, p.actions, name, &None{})
-	switch {
-	case errors.Is(err, action.ErrForbidden):
-		return web.Abort(403)
-	case err != nil:
-		return web.Fail(err)
-	}
-	return web.JSON(map[string]any{"message": msg})
+	return execAction(r, p.actions, p.gate, p.permission+".action", &None{})
 }
 
 func (p *Plugin) page(r *web.Request) *web.Response {

@@ -65,6 +65,17 @@ func (p path) read(m any) any {
 	return v.Interface()
 }
 
+// leafType returns the struct field type at the end of p on t.
+func (p path) leafType(t reflect.Type) reflect.Type {
+	for _, i := range p.steps {
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		t = t.Field(i).Type
+	}
+	return t
+}
+
 // parent is the relationship in a key: "user" in "user.name".
 func parent(key string) string {
 	if at := strings.LastIndexByte(key, '.'); at > 0 {

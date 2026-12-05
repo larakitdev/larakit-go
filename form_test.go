@@ -40,6 +40,79 @@ func TestFormsAreChecked(t *testing.T) {
 	}
 }
 
+func TestCheckAskValidationAndNonFileFieldErrors(t *testing.T) {
+	run := func(context.Context, *app.Post, app.NoteInput) (string, error) { return "", nil }
+	hrun := func(context.Context, app.NoteInput) (string, error) { return "", nil }
+	cases := []struct {
+		name   string
+		want   string
+		screen *larakit.Resource[app.Post]
+	}{
+		{
+			name: "duplicate ask field keys",
+			want: "two fields named",
+			screen: larakit.For[app.Post]("posts", "Posts").Actions(
+				larakit.Ask("note", "Note", run, larakit.TextInput("text", "A"), larakit.TextInput("text", "B")),
+			),
+		},
+		{
+			name: "empty ask field key",
+			want: "without a key",
+			screen: larakit.For[app.Post]("posts", "Posts").Actions(
+				larakit.Ask("note", "Note", run, larakit.TextInput("", "A")),
+			),
+		},
+		{
+			name: "invalid look on ask field",
+			want: "Revealable needs",
+			screen: larakit.For[app.Post]("posts", "Posts").Actions(
+				larakit.Ask("note", "Note", run, larakit.TextInput("text", "A").Revealable()),
+			),
+		},
+		{
+			name: "duplicate header ask field keys",
+			want: "two fields named",
+			screen: larakit.For[app.Post]("posts", "Posts").HeaderActions(
+				larakit.HeaderAsk("hello", "Hello", hrun, larakit.TextInput("text", "A"), larakit.TextInput("text", "B")),
+			),
+		},
+		{
+			name: "invalid look on header ask field",
+			want: "only a text input",
+			screen: larakit.For[app.Post]("posts", "Posts").HeaderActions(
+				larakit.HeaderAsk("hello", "Hello", hrun, larakit.Textarea("text", "A").Copyable()),
+			),
+		},
+		{
+			name: "directory on non-file field",
+			want: "is not a FileUpload",
+			screen: larakit.For[app.Post]("posts", "Posts").Form(func(app.PostInput, *app.Post) {},
+				larakit.TextInput("title", "Title").Directory("avatars"),
+			),
+		},
+		{
+			name: "image on non-file field",
+			want: "is not a FileUpload",
+			screen: larakit.For[app.Post]("posts", "Posts").Form(func(app.PostInput, *app.Post) {},
+				larakit.TextInput("title", "Title").Image(),
+			),
+		},
+		{
+			name: "accept on non-file field in ask",
+			want: "is not a FileUpload",
+			screen: larakit.For[app.Post]("posts", "Posts").Actions(
+				larakit.Ask("note", "Note", run, larakit.TextInput("text", "A").Accept("pdf")),
+			),
+		},
+	}
+	for _, tc := range cases {
+		p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Screens: []larakit.Screen{tc.screen}}
+		if err := p.Register(nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want substring %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 func TestButtonsAreChecked(t *testing.T) {
 	note := action.New("note", "Note", func(context.Context, *app.Post) (string, error) { return "", nil })
 	for want, posts := range map[string]*larakit.Resource[app.Post]{

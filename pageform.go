@@ -67,7 +67,7 @@ func (f *PageForm) check(page string, types map[string]bool) error {
 			return fmt.Errorf("larakit: the form of the page %s has two fields named %s", page, field.Key)
 		}
 		seen[field.Key] = true
-		errs = append(errs, checkType(types, fieldTypes, "field", field.Type), field.checkLook(), field.checkChoices())
+		errs = append(errs, checkFieldTypes(types, []Field{field}), field.checkLook(), field.checkChoices())
 		if field.Choosing.Remote || field.Choosing.New != nil || field.Type == "hidden" || field.Type == "file" {
 			errs = append(errs, fmt.Errorf("larakit: page %s: a field of a page's form can't be remote, create options, be hidden or upload files", page))
 		}

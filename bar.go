@@ -34,31 +34,73 @@ type Visitor struct {
 
 // Link is a button in the topbar or a line in the user menu.
 type Link struct {
-	Label string
+	Label string `json:"label"`
 	// Href is a path such as "/profile", a panel address such as "#/posts", or starts with https://.
-	Href string
-	Icon string
+	Href string `json:"href"`
+	Icon string `json:"icon"`
 	// Post sends a POST request, such as for logging out. Href must then be a path on this site.
-	Post bool
+	Post bool `json:"post"`
+	// Color is the button color: gray, primary, info, success, warning, danger, indigo, purple, rose, orange, teal or cyan.
+	Color string `json:"color,omitempty"`
+	// Variant is the button style: solid, soft, outline, ghost or link.
+	Variant string `json:"variant,omitempty"`
+	// Size is the button size: xs, sm, md or lg.
+	Size string `json:"size,omitempty"`
+	// Badge shows a small badge on the link button.
+	Badge string `json:"badge,omitempty"`
+	// BadgeColor sets the badge tone.
+	BadgeColor string `json:"badgeColor,omitempty"`
+	// IconOnly shows only the icon, with the label as its tooltip.
+	IconOnly bool `json:"iconOnly,omitzero"`
 	// Allow decides who sees the link. The default is everyone in the panel.
-	Allow func(ctx context.Context) bool
+	Allow func(ctx context.Context) bool `json:"-"`
+}
+
+func checkLinkSpec(kind, label, href string, post bool, color, variant, size, badgeColor, icon string, icons map[string]bool) error {
+	if label == "" || !goodHref.MatchString(href) {
+		return fmt.Errorf("larakit: the %s %q needs a label, and an address that starts with /, #/ or https://", kind, label)
+	}
+	if post && href[0] != '/' {
+		return fmt.Errorf("larakit: the %s %q can only post to a path on this site", kind, label)
+	}
+	subject := fmt.Sprintf("the %s %q", kind, label)
+	if err := checkButtonStyle(subject, color, variant, size); err != nil {
+		return err
+	}
+	if err := checkTone(subject, "badge color", badgeColor); err != nil {
+		return err
+	}
+	return checkIcon(icons, icon)
 }
 
 func (l Link) check(icons map[string]bool) error {
-	if l.Label == "" || !goodHref.MatchString(l.Href) {
-		return fmt.Errorf("larakit: the link %q needs a label, and an address that starts with /, #/ or https://", l.Label)
-	}
-	if l.Post && l.Href[0] != '/' {
-		return fmt.Errorf("larakit: the link %q can only post to a path on this site", l.Label)
-	}
-	return checkIcon(icons, l.Icon)
+	return checkLinkSpec("link", l.Label, l.Href, l.Post, l.Color, l.Variant, l.Size, l.BadgeColor, l.Icon, icons)
 }
 
 func defineLinks(ctx context.Context, links []Link) []map[string]any {
 	list := []map[string]any{}
 	for _, l := range links {
 		if l.Allow == nil || l.Allow(ctx) {
-			list = append(list, map[string]any{"label": l.Label, "href": l.Href, "icon": l.Icon, "post": l.Post})
+			item := map[string]any{"label": l.Label, "href": l.Href, "icon": l.Icon, "post": l.Post}
+			if l.Color != "" {
+				item["color"] = l.Color
+			}
+			if l.Variant != "" {
+				item["variant"] = l.Variant
+			}
+			if l.Size != "" {
+				item["size"] = l.Size
+			}
+			if l.Badge != "" {
+				item["badge"] = l.Badge
+			}
+			if l.BadgeColor != "" {
+				item["badgeColor"] = l.BadgeColor
+			}
+			if l.IconOnly {
+				item["iconOnly"] = true
+			}
+			list = append(list, item)
 		}
 	}
 	return list
@@ -154,7 +196,7 @@ func checkIcon(icons map[string]bool, name string) error {
 }
 
 // checkBar checks what the topbar and the menu show.
-func (p *Panel) checkBar() error {
+func (p *Panel) checkBar(types map[string]bool) error {
 	icons := map[string]bool{}
 	for name, path := range p.Icons {
 		if !validName.MatchString(name) || !goodIcon.MatchString(path) {
@@ -166,6 +208,12 @@ func (p *Panel) checkBar() error {
 		if err := l.check(icons); err != nil {
 			return err
 		}
+	}
+	if err := p.checkTopbarActions(types, icons); err != nil {
+		return err
+	}
+	if err := p.checkHooks(types, icons); err != nil {
+		return err
 	}
 	if n := p.Notifications; n != nil && (n.List == nil || n.Read == nil || n.Poll < 0) {
 		return fmt.Errorf("larakit: Notifications needs List and Read")

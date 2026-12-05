@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -27,6 +28,7 @@ type Role struct {
 	Name        string
 	Label       string
 	Permissions []string
+	Tenant      string
 }
 
 const (
@@ -60,6 +62,18 @@ var rolesMigration = db.Migration{Name: "2026_12_04_000001_create_larakit_roles"
 	})
 }}
 
+// rolesTenantMigration scopes role uniqueness by tenant so different tenants can define
+// roles with the same name while global (empty-tenant) roles remain unchanged.
+var rolesTenantMigration = db.Migration{Name: "2026_12_05_000001_scope_larakit_roles_by_tenant", Run: func(ctx context.Context) error {
+	if _, err := db.Table(rolesTable).WhereNull("tenant").Update(ctx, db.Values{"tenant": ""}); err != nil {
+		return err
+	}
+	return schema.Alter(ctx, rolesTable, func(t *schema.Blueprint) {
+		t.DropUnique("larakit_roles_name_unique")
+		t.Unique("name", "tenant")
+	})
+}}
+
 // granted is what one visitor may do. It is read once for each request.
 type granted struct {
 	super bool
@@ -77,9 +91,11 @@ func (rs *Roles) load(ctx context.Context) *granted {
 	if id == "" {
 		return &granted{}
 	}
-	names, err := db.Table(permissionsTable).
+	q := db.Table(permissionsTable).
 		Join(membersTable, membersTable+".role_id", "=", permissionsTable+".role_id").
-		Where(membersTable+".user_id", "=", id).
+		Join(rolesTable, rolesTable+".id", "=", permissionsTable+".role_id").
+		Where(membersTable+".user_id", "=", id)
+	names, err := scopeRoleTenant(q, TenantID(ctx)).
 		Pluck[string](ctx, permissionsTable+".permission")
 	if err != nil {
 		return &granted{}
@@ -98,15 +114,17 @@ func (rs *Roles) can(ctx context.Context, permission string) bool {
 }
 
 // SaveRole creates a role or replaces its label and permissions.
+// When role.Tenant is empty, it scopes the role to the active tenant in ctx (if any).
 func SaveRole(ctx context.Context, role Role) error {
 	if role.Name == "" {
 		return errors.New("larakit: a role needs a name")
 	}
+	tenant := cmp.Or(role.Tenant, TenantID(ctx))
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := db.Table(rolesTable).Upsert(ctx, []db.Values{{"name": role.Name, "label": role.Label}}, []string{"name"}, []string{"label"}); err != nil {
+		if _, err := db.Table(rolesTable).Upsert(ctx, []db.Values{{"name": role.Name, "label": role.Label, "tenant": tenant}}, []string{"name", "tenant"}, []string{"label"}); err != nil {
 			return err
 		}
-		id, err := roleID(ctx, role.Name)
+		id, err := roleID(ctx, role.Name, tenant)
 		if err != nil {
 			return err
 		}
@@ -125,15 +143,36 @@ func SaveRole(ctx context.Context, role Role) error {
 	})
 }
 
-// DeleteRole deletes a role. The people who had it lose what it gave.
+// DeleteRole deletes a role in the active tenant (or global scope when tenancy is inactive).
+// The people who had it lose what it gave.
 func DeleteRole(ctx context.Context, name string) error {
-	_, err := db.Table(rolesTable).Where("name", "=", name).Delete(ctx)
+	tenant := TenantID(ctx)
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		id, err := roleID(ctx, name, tenant)
+		if err != nil {
+			if db.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		return deleteRoleByID(ctx, id)
+	})
+}
+
+func deleteRoleByID(ctx context.Context, id int64) error {
+	if _, err := db.Table(permissionsTable).Where("role_id", "=", id).Delete(ctx); err != nil {
+		return err
+	}
+	if _, err := db.Table(membersTable).Where("role_id", "=", id).Delete(ctx); err != nil {
+		return err
+	}
+	_, err := db.Table(rolesTable).Where("id", "=", id).Delete(ctx)
 	return err
 }
 
-// GiveRole gives a role to a user. It counts from their next request.
+// GiveRole gives a role in the active tenant to a user. It counts from their next request.
 func GiveRole(ctx context.Context, user, role string) error {
-	id, err := roleID(ctx, role)
+	id, err := roleID(ctx, role, TenantID(ctx))
 	if err != nil {
 		return err
 	}
@@ -141,9 +180,9 @@ func GiveRole(ctx context.Context, user, role string) error {
 	return err
 }
 
-// TakeRole takes a role from a user. It counts from their next request.
+// TakeRole takes a role in the active tenant from a user. It counts from their next request.
 func TakeRole(ctx context.Context, user, role string) error {
-	id, err := roleID(ctx, role)
+	id, err := roleID(ctx, role, TenantID(ctx))
 	if err != nil {
 		return err
 	}
@@ -151,15 +190,95 @@ func TakeRole(ctx context.Context, user, role string) error {
 	return err
 }
 
-// RolesOf lists the names of a user's roles.
+// RolesOf lists the names of a user's roles in the active tenant (or global scope).
 func RolesOf(ctx context.Context, user string) ([]string, error) {
-	return db.Table(rolesTable).
+	q := db.Table(rolesTable).
 		Join(membersTable, membersTable+".role_id", "=", rolesTable+".id").
-		Where(membersTable+".user_id", "=", user).
-		OrderBy(rolesTable + ".name").
+		Where(membersTable+".user_id", "=", user)
+	return scopeRoleTenant(q, TenantID(ctx)).
+		OrderBy(rolesTable+".name").
 		Pluck[string](ctx, rolesTable+".name")
 }
 
-func roleID(ctx context.Context, name string) (int64, error) {
-	return db.Table(rolesTable).Where("name", "=", name).Value[int64](ctx, "id")
+// ListRoles returns all roles and their permissions for the active tenant (or global scope).
+func ListRoles(ctx context.Context) ([]Role, error) {
+	rows, perms, _, err := loadRoleRows(ctx, TenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Role, 0, len(rows))
+	for _, r := range rows {
+		tenant := ""
+		if r.Tenant != nil {
+			tenant = *r.Tenant
+		}
+		out = append(out, Role{
+			Name:        r.Name,
+			Label:       r.Label,
+			Permissions: append([]string{}, perms[r.ID]...),
+			Tenant:      tenant,
+		})
+	}
+	return out, nil
+}
+
+type roleRow struct {
+	ID     int64   `db:"id"`
+	Name   string  `db:"name"`
+	Label  string  `db:"label"`
+	Tenant *string `db:"tenant"`
+}
+
+func scopeRoleTenant(q *db.Query, tenant string) *db.Query {
+	if tenant != "" {
+		return q.WhereEq(rolesTable+".tenant", tenant)
+	}
+	return q.WhereGroup(func(g *db.Query) *db.Query {
+		return g.WhereEq(rolesTable+".tenant", "").OrWhereRaw(rolesTable + ".tenant IS NULL")
+	})
+}
+
+func loadRoleRows(ctx context.Context, tenant string) ([]roleRow, map[int64][]string, map[int64]int, error) {
+	rows, err := scopeRoleTenant(db.Table(rolesTable).Select("id", "name", "label", "tenant"), tenant).
+		OrderBy("name").
+		Get[roleRow](ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	perms := make(map[int64][]string, len(rows))
+	users := make(map[int64]int, len(rows))
+	if len(rows) == 0 {
+		return rows, perms, users, nil
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	type permRow struct {
+		RoleID     int64  `db:"role_id"`
+		Permission string `db:"permission"`
+	}
+	permRows, err := db.Table(permissionsTable).Select("role_id", "permission").WhereIn("role_id", ids).OrderBy("permission").Get[permRow](ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, pr := range permRows {
+		perms[pr.RoleID] = append(perms[pr.RoleID], pr.Permission)
+	}
+	type memberRow struct {
+		RoleID int64 `db:"role_id"`
+	}
+	memberRows, err := db.Table(membersTable).Select("role_id").WhereIn("role_id", ids).Get[memberRow](ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, mr := range memberRows {
+		users[mr.RoleID]++
+	}
+	return rows, perms, users, nil
+}
+
+func roleID(ctx context.Context, name, tenant string) (int64, error) {
+	q := db.Table(rolesTable).Where(rolesTable+".name", "=", name)
+	return scopeRoleTenant(q, tenant).Value[int64](ctx, rolesTable+".id")
 }

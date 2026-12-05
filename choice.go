@@ -23,6 +23,7 @@ type Choice struct {
 	// Description is small text below the label.
 	Description string `json:"description,omitzero"`
 	Disabled    bool   `json:"disabled,omitzero"`
+	Icon        string `json:"icon,omitempty"`
 }
 
 // Choosing is how a select works. The methods of [Field] set it.
@@ -328,10 +329,14 @@ func (f Field) Multiple() Field {
 	return f
 }
 
-// MaxItems limits how many options users can choose. The form's Rules must still check it.
+// MaxItems limits how many options, files, tags or repeater rows users can have. The form's Rules must still check it.
 func (f Field) MaxItems(n int) Field {
 	if f.File != nil {
 		return f.files(func(s *FileSettings) { s.MaxFiles = n })
+	}
+	if f.Type == "tags" || f.Type == "repeater" {
+		f.Look.MaxItems = n
+		return f
 	}
 	f.Choosing.MaxItems = n
 	return f

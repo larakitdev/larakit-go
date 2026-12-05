@@ -25,7 +25,14 @@ type Theme struct {
 // Presets and TokenNames are part of the protocol: see protocol/theme.json.
 var (
 	Presets    = []string{"ink", "petrol", "cobalt", "savanna", "ocean", "forest", "mono", "contrast"}
-	TokenNames = []string{"bg", "surface", "text", "muted", "border", "primary", "on-primary", "accent", "on-accent", "danger", "chart", "chart-2", "chart-3", "chart-4", "radius", "font", "space"}
+	TokenNames = []string{
+		"bg", "surface", "surface-2", "text", "muted", "border", "ring", "shadow",
+		"primary", "on-primary", "accent", "on-accent", "info", "success", "warning", "danger",
+		"sidebar-bg", "sidebar-text", "sidebar-border", "topbar-bg", "topbar-border",
+		"chart", "chart-2", "chart-3", "chart-4",
+		"radius", "btn-radius", "input-radius", "card-radius", "badge-radius",
+		"font", "font-mono", "space",
+	}
 	badToken   = regexp.MustCompile(`[;{}<>]|(?i:url\()`)
 	goodSheet  = regexp.MustCompile(`^/[^/\\]`)
 )

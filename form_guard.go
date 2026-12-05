@@ -1,0 +1,161 @@
+package larakit
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/web"
+)
+
+// seen reports whether this visitor sees the field in a form.
+func (f Field) seen(ctx context.Context, form string) bool {
+	return !slices.Contains(f.HiddenIn, form) && (f.see == nil || f.see(ctx))
+}
+
+// open reports whether this visitor may change the field in a form.
+func (f Field) open(ctx context.Context, form string) bool {
+	return f.seen(ctx, form) && !slices.Contains(f.DisabledIn, form) && (f.change == nil || f.change(ctx))
+}
+
+// formFields are the fields as this user may see them.
+func (s *Resource[T]) formFields(ctx context.Context) []Field {
+	list := []Field{}
+	for _, f := range s.fields {
+		see, change := []string{}, []string{}
+		for _, form := range []string{Create, Edit} {
+			if !f.seen(ctx, form) {
+				see = append(see, form)
+			} else if !f.open(ctx, form) {
+				change = append(change, form)
+			}
+		}
+		if len(see) == 2 {
+			continue
+		}
+		f.HiddenIn, f.DisabledIn = see, change
+		if !f.Choosing.New.allowed(ctx) {
+			f.Choosing.New = nil
+		}
+		list = append(list, f)
+	}
+	return list
+}
+
+// value reads a field as the form sends it.
+func (f Field) value(m any) any {
+	v := f.path.read(m)
+	if f.linked != nil {
+		return f.linked(v)
+	}
+	switch at := v.(type) {
+	case nil:
+		if f.Type == "text" && f.Look.Input != "number" || f.Type == "textarea" || f.Type == "rich" || f.Type == "code" || f.Type == "markdown" || f.Type == "otp" {
+			return ""
+		}
+	case time.Time:
+		if at.IsZero() {
+			return nil
+		}
+		switch f.Type {
+		case "date":
+			return at.UTC().Format(time.DateOnly)
+		case "datetime":
+			return at.UTC().Format(time.RFC3339)
+		case "time":
+			return at.UTC().Format(time.TimeOnly)
+		}
+	case date.Date:
+		if at.IsZero() {
+			return nil
+		}
+	}
+	return v
+}
+
+// guarded are the fields that this visitor may not change here.
+func (s *Resource[T]) guarded(ctx context.Context, form string) []Field {
+	var list []Field
+	for _, f := range s.fields {
+		if !f.open(ctx, form) {
+			list = append(list, f)
+		}
+	}
+	return list
+}
+
+// held is what the record holds in these fields, to notice that it has changed.
+func held(fields []Field, m any) (map[string]any, string, error) {
+	values := map[string]any{}
+	for _, f := range fields {
+		if !f.secret() {
+			values[f.Key] = f.value(m)
+		}
+	}
+	raw, err := json.Marshal(values)
+	return values, string(raw), err
+}
+
+// guard puts the server's own values in place of what was sent for these fields. A field without
+// a value is as if nothing had been sent.
+func guard(r *web.Request, fields []Field, values map[string]any) (*web.Request, error) {
+	if len(fields) == 0 {
+		return r, nil
+	}
+	if !r.IsJSON() {
+		return nil, web.Errorf(415, "The form must be sent as JSON.")
+	}
+	raw, err := r.JSON[map[string]json.RawMessage]()
+	if err != nil {
+		return nil, err
+	}
+	// Middleware may have changed texts, such as by trimming them. Numbers stay exactly as sent.
+	sent, err := r.Bind[map[string]any]()
+	if err != nil {
+		return nil, err
+	}
+	body := map[string]any{}
+	for key, v := range raw {
+		if len(v) > 0 && (v[0] == '"' || v[0] == 'n') {
+			body[key] = sent[key]
+		} else {
+			body[key] = v
+		}
+	}
+	for _, f := range fields {
+		delete(body, f.Key)
+		if v, ok := values[f.Key]; ok {
+			body[f.Key] = v
+		}
+	}
+	out, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	h := r.Request.Clone(r.Context())
+	h.Body, h.ContentLength = io.NopCloser(bytes.NewReader(out)), int64(len(out))
+	h.Header.Del("Transfer-Encoding")
+	// The application, such as its database, comes with the context.
+	own := web.NewRequest(h).WithContext(r)
+	own.SetRoute(r.Route())
+	own.SetLimits(r.Limits())
+	if r.HasSession() {
+		own.SetSession(r.Session())
+	}
+	return own, nil
+}
+
+// starts are the defaults of these fields.
+func starts(fields []Field) map[string]any {
+	values := map[string]any{}
+	for _, f := range fields {
+		if f.Start != nil {
+			values[f.Key] = f.Start
+		}
+	}
+	return values
+}
