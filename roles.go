@@ -72,6 +72,8 @@ type granted struct {
 	names map[string]bool
 	panel *Panel
 	id    string // the visitor's id, read once
+	// as is the role the visitor looks at the panel as, in a preview. Nothing is saved then.
+	as *namedRole
 }
 
 type givenKey struct{}

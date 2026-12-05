@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -79,6 +80,43 @@ func (p *Panel) defineRoles(ctx context.Context) any {
 		return nil
 	}
 	return map[string]any{"icon": "shield"}
+}
+
+// previewHeader names the role a visitor looks at the panel as. It counts only for someone who
+// may use the Roles screen and has every permission of that role; anything else is ignored.
+const previewHeader = "X-Larakit-As"
+
+// previewAs is what the visitor may do while looking at the panel as a role, or nil when they
+// don't. They get exactly that role's permissions, never more than their own.
+func (p *Panel) previewAs(r *web.Request) *granted {
+	name := r.Header.Get(previewHeader)
+	if name == "" || !p.rolesScreen(r) {
+		return nil
+	}
+	rows, err := db.Select[namedRole](r, "select id, name, label from "+rolesTable+" where name = ?", name)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	names, err := rolePermissions(r, rows[0].ID)
+	if err != nil || !p.holdsAll(r, names) {
+		return nil
+	}
+	g := &granted{names: make(map[string]bool, len(names)), panel: p, as: &rows[0]}
+	if own, ok := r.Value(givenKey{}).(*granted); ok {
+		g.id = own.id
+	}
+	for _, n := range names {
+		g.names[n] = true
+	}
+	return g
+}
+
+func (p *Panel) definePreview(ctx context.Context) any {
+	g, ok := ctx.Value(givenKey{}).(*granted)
+	if !ok || g.as == nil {
+		return nil
+	}
+	return map[string]any{"role": g.as.Name, "label": cmp.Or(g.as.Label, g.as.Name)}
 }
 
 func (p *Panel) rolesRoutes(route *routing.Router) {

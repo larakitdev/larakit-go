@@ -254,8 +254,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
+			if as := p.previewAs(r); as != nil {
+				r = r.WithContext(context.WithValue(r, givenKey{}, as))
+			}
 		}
 		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.URL.Path == p.Path
+		if g, ok := r.Value(givenKey{}).(*granted); ok && g.as != nil && api && r.Method != "GET" && r.Method != "HEAD" {
+			return web.JSON(map[string]any{"message": say(r, "roles.previewOnly")}).WithStatus(403)
+		}
 		res := next(r)
 		set := func(key, value string) {
 			if res.Header.Get(key) == "" {
@@ -411,7 +417,7 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	locale, _, dir, messages := p.resolveLocale(r)
 	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
 		"user": user, "userMenu": p.userMenu(r, messages["nav.logout"]), "links": defineLinks(r, p.Links),
-		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "roles": p.defineRoles(r), "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
+		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "roles": p.defineRoles(r), "preview": p.definePreview(r), "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.
