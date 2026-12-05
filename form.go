@@ -93,6 +93,7 @@ type Field struct {
 	linked     func(v any) []any // the keys of a relationship that the form writes
 	holds      reflect.Type
 	path       path
+	forRoles   bool // a RolesField, whose value is kept with the roles, not in the model
 }
 
 func (Field) item() {}
@@ -542,6 +543,9 @@ func (s *Resource[T]) formFields(ctx context.Context) []Field {
 			continue
 		}
 		f.HiddenIn, f.DisabledIn = see, change
+		if f.forRoles {
+			f.Options = roleChoices(ctx)
+		}
 		if !f.Choosing.New.allowed(ctx) {
 			f.Choosing.New = nil
 		}
@@ -593,10 +597,16 @@ func (s *Resource[T]) guarded(ctx context.Context, form string) []Field {
 }
 
 // held is what the record holds in these fields, to notice that it has changed.
-func held(fields []Field, m any) (map[string]any, string, error) {
+func held(ctx context.Context, fields []Field, m any, key string) (map[string]any, string, error) {
 	values := map[string]any{}
 	for _, f := range fields {
-		if !f.secret() {
+		if f.forRoles {
+			roles, err := RolesOf(ctx, key)
+			if err != nil {
+				return nil, "", err
+			}
+			values[f.Key] = roles
+		} else if !f.secret() {
 			values[f.Key] = f.value(m)
 		}
 	}

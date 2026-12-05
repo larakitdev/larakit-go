@@ -75,6 +75,7 @@ func TestConformance(t *testing.T) {
 // X-Super makes them a super admin.
 func TestRoleConformance(t *testing.T) {
 	runCases(t, "../protocol/conformance/roles.json", client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Screens = append(o.Packages[0].(*larakit.Panel).Screens, app.Users())
 		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
 			User:   func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
 			Super:  func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },

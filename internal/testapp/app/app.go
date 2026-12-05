@@ -74,6 +74,15 @@ func (f *TopicInput) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(40), rule.Unique("topics", "name")))
 }
 
+// UserInput is what the users screen saves.
+type UserInput struct {
+	Name string `json:"name"`
+}
+
+func (f *UserInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(40)))
+}
+
 // NoteInput is what the note actions ask for.
 type NoteInput struct {
 	Text string `json:"text"`
@@ -272,6 +281,13 @@ func Topics() *larakit.Resource[Topic] {
 	return larakit.For[Topic]("topics", "Topics").
 		Columns(larakit.Text("name", "Name")).
 		AllowView(func(context.Context) bool { return false })
+}
+
+// Users is a screen of people with their roles. Tests add it when roles are on.
+func Users() *larakit.Resource[User] {
+	return larakit.For[User]("users", "Users").
+		Columns(larakit.Text("name", "Name")).
+		Form(func(in UserInput, u *User) { u.Name = in.Name }, larakit.TextInput("name", "Name"), larakit.RolesField("Roles"))
 }
 
 func mayDelete(_ context.Context, p *Post) bool { return p.ID != 1 }

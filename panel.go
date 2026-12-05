@@ -147,6 +147,7 @@ func (p *Panel) Check() error {
 	if err != nil {
 		return err
 	}
+	types[rolesFieldType] = p.Roles != nil && p.Roles.Screen
 	p.screens, p.widgets = slices.Clone(p.Screens), slices.Clone(p.Dashboard)
 	for _, plugin := range p.Plugins {
 		p.screens = append(p.screens, plugin.Screens...)
@@ -249,7 +250,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		if p.Roles != nil {
 			// The permissions are read once, so a role that was taken counts from the next request.
-			r = r.WithContext(context.WithValue(r, givenKey{}, p.Roles.load(r)))
+			given := p.Roles.load(r)
+			given.panel = p
+			r = r.WithContext(context.WithValue(r, givenKey{}, given))
 		}
 		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.URL.Path == p.Path
 		res := next(r)

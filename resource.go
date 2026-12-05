@@ -401,7 +401,8 @@ func (s *Resource[T]) prepare() error {
 	for i := range s.fields {
 		var err error
 		// A password is never read, so it needs no column of its own.
-		if !s.fields[i].secret() {
+		// A password is never read, and roles are kept with the roles.
+		if !s.fields[i].secret() && !s.fields[i].forRoles {
 			s.fields[i].path, err = resolve(t, s.fields[i].Key)
 		}
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
@@ -482,6 +483,9 @@ func (s *Resource[T]) check(types map[string]bool) error {
 	}
 	for _, f := range s.fields {
 		errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
+		if f.forRoles && !types[rolesFieldType] {
+			errs = append(errs, fmt.Errorf("larakit: %s: the roles field needs Roles with Screen", s.name))
+		}
 		if n := f.Choosing.New; n != nil {
 			for _, f := range n.Fields {
 				errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
@@ -684,7 +688,10 @@ func (s *Resource[T]) store(r *web.Request) *web.Response {
 		if err := model.Create(ctx, &m); err != nil {
 			return err
 		}
-		return s.saveLinks(ctx, &m)
+		if err := s.saveLinks(ctx, &m); err != nil {
+			return err
+		}
+		return s.saveRoles(ctx, own, id(&m))
 	}); err != nil {
 		return web.Fail(err)
 	}
@@ -712,7 +719,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	kept, before, err := held(fields, &m)
+	kept, before, err := held(r, fields, &m, id(&m))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -744,7 +751,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		if err := s.loadLinks(ctx, &m); err != nil {
 			return err
 		}
-		_, after, err := held(fields, &m)
+		_, after, err := held(ctx, fields, &m, id(&m))
 		if err != nil {
 			return err
 		}
@@ -759,6 +766,9 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 			return err
 		}
 		if err := s.saveLinks(ctx, &m); err != nil {
+			return err
+		}
+		if err := s.saveRoles(ctx, own, id(&m)); err != nil {
 			return err
 		}
 		// Files the record let go of are deleted once the change is saved.
@@ -777,7 +787,13 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 func (s *Resource[T]) state(ctx context.Context, m *T) (string, map[string]any, error) {
 	values := make(map[string]any, len(s.fields))
 	for _, f := range s.fields {
-		if f.seen(ctx, Edit) && !f.secret() {
+		if f.forRoles && f.seen(ctx, Edit) {
+			roles, err := RolesOf(ctx, id(m))
+			if err != nil {
+				return "", nil, err
+			}
+			values[f.Key] = roles
+		} else if f.seen(ctx, Edit) && !f.secret() {
 			values[f.Key] = f.value(m)
 		}
 	}

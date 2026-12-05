@@ -70,6 +70,8 @@ var rolesMigration = db.Migration{Name: "2026_12_04_000001_create_larakit_roles"
 type granted struct {
 	super bool
 	names map[string]bool
+	panel *Panel
+	id    string // the visitor's id, read once
 }
 
 type givenKey struct{}
@@ -78,7 +80,7 @@ type givenKey struct{}
 func (rs *Roles) load(ctx context.Context) *granted {
 	id := rs.User(ctx)
 	if rs.Super != nil && rs.Super(ctx) || id != "" && slices.Contains(rs.SuperAdmins, id) {
-		return &granted{super: true}
+		return &granted{super: true, id: id}
 	}
 	if id == "" {
 		return &granted{}
@@ -90,7 +92,7 @@ func (rs *Roles) load(ctx context.Context) *granted {
 	if err != nil {
 		return &granted{}
 	}
-	g := &granted{names: make(map[string]bool, len(names))}
+	g := &granted{names: make(map[string]bool, len(names)), id: id}
 	for _, n := range names {
 		g.names[n] = true
 	}
