@@ -101,8 +101,8 @@ func (p place) related() (*db.Query, string) {
 	return q.Select(last + "." + p.column), last + "." + p.column
 }
 
-// fold returns a condition that ignores case, and the values to bind. SQLite, and PostgreSQL in
-// some locales, lower only English letters, so the Turkish ones are replaced by hand. The four
+// fold returns a condition that ignores case and Turkish accents, and the values to bind. SQLite, and PostgreSQL in
+// some locales, lower only English letters, so Turkish letters are replaced with their ASCII equivalents. The four
 // kinds of i become one, because which of them belong together depends on the language. The last
 // pair drops the combining dot that some systems leave behind when they lower İ.
 //
@@ -119,9 +119,11 @@ func fold(dialect db.Dialect, column, pattern string) (string, []any) {
 	for _, pair := range folds {
 		// The combining dot follows an i.
 		letter := cmp.Or(pair[1], "i")
-		if strings.Contains(pattern, letter) {
+		upper := strings.ToUpper(letter)
+		if strings.Contains(pattern, letter) || strings.Contains(pattern, upper) {
 			sql = "replace(" + sql + ", '" + pair[0] + "', '" + pair[1] + "')"
 			rough = strings.ReplaceAll(rough, letter, "%")
+			rough = strings.ReplaceAll(rough, upper, "%")
 		}
 	}
 	exact := "lower(" + sql + ") like lower(?) escape '!'"
@@ -136,7 +138,9 @@ func fold(dialect db.Dialect, column, pattern string) (string, []any) {
 }
 
 var folds = [][2]string{
-	{"I", "i"}, {"İ", "i"}, {"ı", "i"}, {"Ç", "ç"}, {"Ğ", "ğ"}, {"Ö", "ö"}, {"Ş", "ş"}, {"Ü", "ü"}, {"\u0307", ""},
+	{"I", "i"}, {"İ", "i"}, {"ı", "i"},
+	{"Ç", "c"}, {"ç", "c"}, {"Ğ", "g"}, {"ğ", "g"}, {"Ö", "o"}, {"ö", "o"},
+	{"Ş", "s"}, {"ş", "s"}, {"Ü", "u"}, {"ü", "u"}, {"\u0307", ""},
 }
 
 func search[T any](b *model.Builder[T], p place, dialect db.Dialect, pattern string) *model.Builder[T] {
