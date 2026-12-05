@@ -414,7 +414,7 @@ func answer(r *web.Request, from *choices) *web.Response {
 	var list []Choice
 	var err error
 	if values := q["value"]; len(values) > choicesAsked {
-		return web.Invalid("value", "These are too many values.")
+		return web.Invalid("value", say(r, "server.tooManyValues"))
 	} else if len(values) > 0 {
 		list, err = from.find(r, values)
 	} else {

@@ -65,7 +65,7 @@ func (s *Resource[T]) headerInfo(ctx context.Context) []action.Info {
 	list := []action.Info{}
 	for _, a := range s.headers {
 		if s.gate.allows(ctx, s.name+".action."+a.Name()) && a.Allowed(ctx, &None{}) {
-			list = append(list, a.Info)
+			list = append(list, said(ctx, a.Info))
 		}
 	}
 	return list

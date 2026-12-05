@@ -2,7 +2,6 @@ package larakit
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/larakitdev/larakit-go/action"
@@ -49,7 +48,7 @@ func (s *Resource[T]) addDelete() {
 	allow := func(ctx context.Context, m *T) bool { return s.mayDelete == nil || s.mayDelete(ctx, m) }
 	if !slices.ContainsFunc(s.actions, func(a action.Action[T]) bool { return a.Name() == "delete" }) {
 		one := action.New("delete", "Delete", func(ctx context.Context, m *T) (string, error) {
-			return "Deleted.", s.remove(ctx, m)
+			return say(ctx, "server.deleted"), s.remove(ctx, m)
 		}).Confirm("Delete this record? This can't be undone.").Danger().Icon("trash").Authorize(allow)
 		s.actions = append(s.actions, one)
 	}
@@ -60,7 +59,7 @@ func (s *Resource[T]) addDelete() {
 					return "", err
 				}
 			}
-			return fmt.Sprintf("%d deleted.", len(items)), nil
+			return say(ctx, "server.deletedCount", "count", len(items)), nil
 		}).Confirm("Delete the chosen records? This can't be undone.").Danger().Icon("trash").Authorize(allow)
 		s.bulkActions = append(s.bulkActions, many)
 	}

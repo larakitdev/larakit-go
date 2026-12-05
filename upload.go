@@ -158,7 +158,7 @@ func (s *Resource[T]) checkFiles(r *web.Request, m *T) *web.Response {
 		}
 		if sent == nil {
 			if !r.IsJSON() {
-				return web.Fail(web.Errorf(415, "The form must be sent as JSON."))
+				return web.Fail(web.Errorf(415, "%s", say(r, "server.notJson")))
 			}
 			body, err := r.JSON[map[string]json.RawMessage]()
 			if err != nil {
@@ -168,7 +168,7 @@ func (s *Resource[T]) checkFiles(r *web.Request, m *T) *web.Response {
 		}
 		var v any
 		if raw, ok := sent[f.Key]; ok && json.Unmarshal(raw, &v) != nil {
-			return web.Invalid(f.Key, "This is not a file.")
+			return web.Invalid(f.Key, say(r, "server.notFile"))
 		}
 		var had []string
 		if m != nil {
@@ -177,11 +177,11 @@ func (s *Resource[T]) checkFiles(r *web.Request, m *T) *web.Response {
 		mine := uploaded(r)
 		list := paths(v)
 		if !f.File.Multiple && len(list) > 1 || f.File.MaxFiles > 0 && len(list) > f.File.MaxFiles {
-			return web.Invalid(f.Key, "These are too many files.")
+			return web.Invalid(f.Key, say(r, "server.tooManyFiles"))
 		}
 		for _, p := range list {
 			if !slices.Contains(had, p) && !slices.Contains(mine, p) {
-				return web.Invalid(f.Key, "Upload the file again.")
+				return web.Invalid(f.Key, say(r, "server.uploadAgain"))
 			}
 		}
 	}
@@ -220,10 +220,10 @@ func (s *Resource[T]) upload(r *web.Request) *web.Response {
 	}
 	u, set := in.File, f.File
 	if int64(set.MaxSize)*1024 < u.Size {
-		return web.Invalid("file", fmt.Sprintf("The file may be at most %d KB.", set.MaxSize))
+		return web.Invalid("file", say(r, "server.fileTooBig", "size", set.MaxSize))
 	}
 	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) {
-		return web.Invalid("file", "This kind of file is not accepted.")
+		return web.Invalid("file", say(r, "server.fileKind"))
 	}
 	stored, err := u.Store(r, set.on(r), cmp.Or(set.dir, s.name))
 	if err != nil {

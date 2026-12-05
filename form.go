@@ -621,7 +621,7 @@ func guard(r *web.Request, fields []Field, values map[string]any) (*web.Request,
 		return r, nil
 	}
 	if !r.IsJSON() {
-		return nil, web.Errorf(415, "The form must be sent as JSON.")
+		return nil, web.Errorf(415, "%s", say(r, "server.notJson"))
 	}
 	raw, err := r.JSON[map[string]json.RawMessage]()
 	if err != nil {

@@ -79,6 +79,35 @@ func TestLocalizationAndOverrides(t *testing.T) {
 	if len(menu) == 0 || dig(menu[len(menu)-1], "label") != "Oturumu kapat" {
 		t.Fatalf("tr userMenu last label = %v, want Oturumu kapat", menu)
 	}
+
+	// The server's own messages are in the visitor's language too.
+	long := c.GetJSON("/admin/api/search?lang=tr&q=" + strings.Repeat("a", 101)).AssertStatus(422).JSON[map[string]any]()
+	if got := dig(long, "errors.q.0"); got != "En fazla 100 harfle arayın." {
+		t.Fatalf("tr search error = %v", got)
+	}
+}
+
+func TestEveryLocaleHasEveryText(t *testing.T) {
+	read := func(code string) map[string]string {
+		raw, err := os.ReadFile(filepath.Join("locales", code+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("%s: %v", code, err)
+		}
+		return m
+	}
+	en := read("en")
+	for _, code := range larakit.Locales {
+		m := read(code)
+		for key := range en {
+			if _, ok := m[key]; !ok {
+				t.Errorf("%s has no %q", code, key)
+			}
+		}
+	}
 }
 
 func TestVendorLangDirAndProgrammaticOverrides(t *testing.T) {

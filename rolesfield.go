@@ -10,9 +10,6 @@ import (
 	"go.laravel.com/web"
 )
 
-// lockedRole says why a role can't be ticked or unticked.
-const lockedRole = "It has permissions you don't have."
-
 // rolesFieldType marks, among the panel's types, that roles with a screen are on.
 const rolesFieldType = "field larakit:roles"
 
@@ -70,7 +67,7 @@ func roleChoices(ctx context.Context) []Choice {
 	for i, row := range rows {
 		c := Choice{Value: row.Name, Label: row.Label}
 		if !yours[i] {
-			c.Disabled, c.Description = true, lockedRole
+			c.Disabled, c.Description = true, say(ctx, "roles.lockedRole")
 		}
 		out = append(out, c)
 	}
@@ -94,7 +91,7 @@ func (s *Resource[T]) saveRoles(ctx context.Context, r *web.Request, user string
 		}
 		var sent []string
 		if json.Unmarshal(raw, &sent) != nil {
-			return invalid(f.Key, "Choose roles from the list.")
+			return invalid(f.Key, say(r, "roles.chooseFromList"))
 		}
 		return giveRoles(ctx, f.Key, user, sent)
 	}
@@ -130,7 +127,7 @@ func giveRoles(ctx context.Context, field, user string, sent []string) error {
 		return nil
 	}
 	if g, _ := ctx.Value(givenKey{}).(*granted); user == g.id {
-		return invalid(field, "You can't change your own roles.")
+		return invalid(field, say(ctx, "roles.ownRoles"))
 	}
 	for _, name := range give {
 		if err := GiveRole(ctx, user, name); err != nil {

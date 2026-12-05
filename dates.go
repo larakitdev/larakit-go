@@ -58,18 +58,18 @@ func (p *Panel) chosen(r *web.Request) (DateRange, *web.Response) {
 	}
 	from, err := time.Parse(time.DateOnly, first)
 	if err != nil || from.Year() < 1970 {
-		return DateRange{}, web.Invalid("from", "This is not a date.")
+		return DateRange{}, web.Invalid("from", say(r, "server.notDate"))
 	}
 	to, err := time.Parse(time.DateOnly, last)
 	if err != nil || to.Year() < 1970 || to.Year() > 9000 {
-		return DateRange{}, web.Invalid("to", "This is not a date.")
+		return DateRange{}, web.Invalid("to", say(r, "server.notDate"))
 	}
 	if to.Before(from) {
-		return DateRange{}, web.Invalid("to", "The last day is before the first.")
+		return DateRange{}, web.Invalid("to", say(r, "server.lastBeforeFirst"))
 	}
 	d := DateRange{From: from, Until: to.Add(day)}
 	if d.Until.Sub(d.From) > maxDays*day {
-		return DateRange{}, web.Invalid("to", "This is more than 10 years.")
+		return DateRange{}, web.Invalid("to", say(r, "server.tenYears"))
 	}
 	return d, nil
 }

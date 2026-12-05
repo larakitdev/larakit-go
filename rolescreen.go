@@ -133,7 +133,7 @@ func (p *Panel) listRoles(r *web.Request) *web.Response {
 	}
 	permissions := make([]map[string]any, 0, len(p.permissions))
 	for _, perm := range p.permissions {
-		permissions = append(permissions, map[string]any{"name": perm.Name, "label": perm.Label, "group": perm.Group,
+		permissions = append(permissions, map[string]any{"name": perm.Name, "label": word(r, perm.Label), "group": word(r, perm.Group),
 			"view": seeing(perm.Name), "yours": mine(r, perm.Name)})
 	}
 	return web.JSON(map[string]any{"roles": roles, "permissions": permissions})
@@ -176,13 +176,13 @@ func (p *Panel) merged(ctx context.Context, before, sent []string) []string {
 	return out
 }
 
-func checkRole(in roleInput) *web.Response {
+func checkRole(r *web.Request, in roleInput) *web.Response {
 	in.Label = strings.TrimSpace(in.Label)
 	switch {
 	case in.Label == "":
-		return web.Invalid("label", "A role needs a name.")
+		return web.Invalid("label", say(r, "roles.needsName"))
 	case utf8.RuneCountInString(in.Label) > 100:
-		return web.Invalid("label", "Use 100 letters at most.")
+		return web.Invalid("label", say(r, "roles.nameTooLong"))
 	case len(in.Permissions) > 5000:
 		return web.Abort(422)
 	}
@@ -197,11 +197,11 @@ func (p *Panel) createRole(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Abort(422)
 	}
-	if res := checkRole(in); res != nil {
+	if res := checkRole(r, in); res != nil {
 		return res
 	}
 	if !validRoleName.MatchString(in.Name) {
-		return web.Invalid("name", "Use lowercase letters, digits and dashes, 50 at most.")
+		return web.Invalid("name", say(r, "roles.keyRule"))
 	}
 	if _, err := roleID(r, in.Name); err == nil {
 		return web.Invalid("name", "A role has this name already.")
@@ -209,7 +209,7 @@ func (p *Panel) createRole(r *web.Request) *web.Response {
 	if err := SaveRole(r, Role{Name: in.Name, Label: strings.TrimSpace(in.Label), Permissions: p.merged(r, nil, in.Permissions)}); err != nil {
 		return web.Fail(err)
 	}
-	return web.Created(map[string]any{"message": "Role created."})
+	return web.Created(map[string]any{"message": say(r, "roles.created")})
 }
 
 // role finds the role of the address and checks that the visitor may change it.
@@ -240,14 +240,14 @@ func (p *Panel) updateRole(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Abort(422)
 	}
-	if res := checkRole(in); res != nil {
+	if res := checkRole(r, in); res != nil {
 		return res
 	}
 	name := r.PathValue("role")
 	if err := SaveRole(r, Role{Name: name, Label: strings.TrimSpace(in.Label), Permissions: p.merged(r, before, in.Permissions)}); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"message": "Role saved."})
+	return web.JSON(map[string]any{"message": say(r, "roles.saved")})
 }
 
 func (p *Panel) deleteRole(r *web.Request) *web.Response {
@@ -257,7 +257,7 @@ func (p *Panel) deleteRole(r *web.Request) *web.Response {
 	if err := DeleteRole(r, r.PathValue("role")); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"message": "Role deleted."})
+	return web.JSON(map[string]any{"message": say(r, "roles.deleted")})
 }
 
 // peopleSQL selects people, with their id as text whatever its type.
@@ -277,7 +277,7 @@ func (p *Panel) findPeople(r *web.Request) *web.Response {
 	}
 	text := strings.TrimSpace(r.URL.Query().Get("q"))
 	if utf8.RuneCountInString(text) > 100 {
-		return web.Invalid("q", "Search for 100 letters at most.")
+		return web.Invalid("q", say(r, "server.searchTooLong"))
 	}
 	sql, args, dialect := p.peopleSQL(r), []any{}, db.From(r).Dialect()
 	if text != "" {
@@ -360,10 +360,10 @@ func (p *Panel) member(r *web.Request, user string) *web.Response {
 		return res
 	}
 	if user == "" {
-		return web.Invalid("user", "Choose someone.")
+		return web.Invalid("user", say(r, "roles.chooseSomeone"))
 	}
 	if user == p.Roles.User(r) {
-		return web.JSON(map[string]any{"message": "You can't change your own roles."}).WithStatus(403)
+		return web.JSON(map[string]any{"message": say(r, "roles.ownRoles")}).WithStatus(403)
 	}
 	return nil
 }
@@ -381,12 +381,12 @@ func (p *Panel) giveRole(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if len(found) == 0 {
-		return web.Invalid("user", "There is no such person.")
+		return web.Invalid("user", say(r, "roles.noPerson"))
 	}
 	if err := GiveRole(r, in.User, r.PathValue("role")); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"message": "Role given."})
+	return web.JSON(map[string]any{"message": say(r, "roles.given")})
 }
 
 func (p *Panel) takeRole(r *web.Request) *web.Response {
@@ -396,5 +396,5 @@ func (p *Panel) takeRole(r *web.Request) *web.Response {
 	if err := TakeRole(r, r.PathValue("user"), r.PathValue("role")); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"message": "Role taken."})
+	return web.JSON(map[string]any{"message": say(r, "roles.taken")})
 }

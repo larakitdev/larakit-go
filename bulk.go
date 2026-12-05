@@ -57,10 +57,10 @@ func (s *Resource[T]) bulk(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !in.All && len(in.IDs) == 0 {
-		return web.Invalid("ids", "Choose a record.")
+		return web.Invalid("ids", say(r, "server.chooseRecord"))
 	}
 	if len(in.IDs) > bulkNamed {
-		return web.Invalid("ids", "Choose at most 500 records, or all of them.")
+		return web.Invalid("ids", say(r, "server.chooseAtMost"))
 	}
 	var refused *web.Response
 	var message string
@@ -82,7 +82,7 @@ func (s *Resource[T]) bulk(r *web.Request) *web.Response {
 			return err
 		}
 		if len(items) > bulkLimit {
-			refused = web.Invalid("ids", "These are more than 5000 records. Filter them first.")
+			refused = web.Invalid("ids", say(r, "server.tooManyRecords"))
 			return errRefused
 		}
 		// Records the visitor may not see are left out as if they were not there.

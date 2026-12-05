@@ -239,12 +239,13 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		r = r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r}))
 		if !p.Access(r) {
 			switch {
 			case p.Login == "":
 				return web.Abort(403)
 			case strings.HasPrefix(r.URL.Path, p.Path+"/api/"):
-				return web.JSON(map[string]any{"message": "Please sign in again.", "login": p.Login}).WithStatus(401)
+				return web.JSON(map[string]any{"message": say(r, "page.signedOut"), "login": p.Login}).WithStatus(401)
 			}
 			return web.Redirect(p.Login)
 		}
@@ -315,7 +316,7 @@ func (p *Panel) search(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"groups": groups})
 	}
 	if utf8.RuneCountInString(text) > 100 {
-		return web.Invalid("q", "Search for 100 letters at most.")
+		return web.Invalid("q", say(r, "server.searchTooLong"))
 	}
 	for _, s := range p.screens {
 		group, err := s.lookup(r, text)

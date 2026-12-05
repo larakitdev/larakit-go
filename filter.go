@@ -205,15 +205,15 @@ func (f *Filter[T]) prepare() error {
 }
 
 // read checks what a request asks for. Empty is no filter.
-func (f Filter[T]) read(values []string) ([]string, *web.Response) {
+func (f Filter[T]) read(r *web.Request, values []string) ([]string, *web.Response) {
 	wrong := func(text string) ([]string, *web.Response) { return nil, web.Invalid("filter."+f.field.Key, text) }
 	if f.field.Type == "dates" {
 		if len(values) != 2 {
-			return wrong("This needs two dates.")
+			return wrong(say(r, "server.twoDates"))
 		}
 		for _, v := range values {
 			if at, err := time.Parse(time.DateOnly, v); v != "" && (err != nil || at.Year() < 1 || at.Year() > 9000) {
-				return wrong("This is not a date.")
+				return wrong(say(r, "server.notDate"))
 			}
 		}
 		if cmp.Or(values...) == "" {
@@ -224,13 +224,13 @@ func (f Filter[T]) read(values []string) ([]string, *web.Response) {
 	values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 	switch {
 	case len(values) > choicesAsked, len(values) > 1 && !f.field.Choosing.Multiple:
-		return wrong("These are too many values.")
+		return wrong(say(r, "server.tooManyValues"))
 	case f.field.Type == "toggle" && len(values) == 1 && values[0] != "on":
-		return wrong("This is either on or empty.")
+		return wrong(say(r, "server.onOrEmpty"))
 	case f.field.Type == "select" && f.field.from == nil:
 		for _, v := range values {
 			if !slices.ContainsFunc(f.field.Options, func(o Choice) bool { return fmt.Sprint(o.Value) == v && !o.Disabled }) {
-				return wrong("This is not one of the options.")
+				return wrong(say(r, "server.notOption"))
 			}
 		}
 	}
@@ -247,10 +247,10 @@ func (s *Resource[T]) narrow(ctx context.Context, r *web.Request, b *model.Build
 		}
 		i := slices.IndexFunc(s.filters, func(f Filter[T]) bool { return f.field.Key == name })
 		if i < 0 {
-			return b, web.Invalid(key, "There is no such filter.")
+			return b, web.Invalid(key, say(r, "server.noFilter"))
 		}
 		f := s.filters[i]
-		values, bad := f.read(values)
+		values, bad := f.read(r, values)
 		if bad != nil {
 			return b, bad
 		}

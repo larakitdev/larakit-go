@@ -498,15 +498,20 @@ func (s *Resource[T]) check(types map[string]bool) error {
 func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	actions := make([]action.Info, 0, len(s.actions))
 	for _, a := range s.actions {
-		actions = append(actions, a.Info)
+		actions = append(actions, said(ctx, a.Info))
 	}
 	bulk := make([]action.Info, 0, len(s.bulkActions))
 	for _, a := range s.bulkActions {
-		bulk = append(bulk, a.Info)
+		bulk = append(bulk, said(ctx, a.Info))
 	}
 	filters := make([]Field, 0, len(s.filters))
 	for _, f := range s.filters {
-		filters = append(filters, f.field)
+		field := f.field
+		field.Options = slices.Clone(field.Options)
+		for i := range field.Options {
+			field.Options[i].Label = word(ctx, field.Options[i].Label)
+		}
+		filters = append(filters, field)
 	}
 	out := map[string]any{
 		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx), "view": s.viewable,
@@ -595,7 +600,7 @@ func (s *Resource[T]) index(r *web.Request) *web.Response {
 	if text := q.Get("perPage"); text != "" {
 		n, err := strconv.Atoi(text)
 		if err != nil || !slices.Contains(s.sizes, n) {
-			return web.Invalid("perPage", "This is not one of the sizes.")
+			return web.Invalid("perPage", say(r, "server.notSize"))
 		}
 		size = n
 	}
@@ -609,7 +614,7 @@ func (s *Resource[T]) index(r *web.Request) *web.Response {
 		key, desc = strings.CutPrefix(sort, "-")
 		i := slices.IndexFunc(s.columns, func(c Column) bool { return c.CanSort && c.Key == key })
 		if i < 0 {
-			return web.Invalid("sort", "This column can't be sorted.")
+			return web.Invalid("sort", say(r, "server.notSortable"))
 		}
 		b = order(b, s.columns[i].place, desc)
 	}
@@ -778,7 +783,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if stale {
-		return web.JSON(map[string]any{"message": "Someone else changed this record.", "version": now, "values": values}).WithStatus(409)
+		return web.JSON(map[string]any{"message": say(r, "server.changed"), "version": now, "values": values}).WithStatus(409)
 	}
 	return web.JSON(map[string]any{"id": id(&m)})
 }
