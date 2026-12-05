@@ -56,6 +56,7 @@ var ownWords = map[string]string{
 	"No":            "table.no",
 	"Notifications": "notifications.title",
 	"Topbar":        "server.topbar",
+	"Hooks":         "server.hooks",
 	"Manage roles":  "server.manageRoles",
 	"Roles":         "roles.title",
 	"Delete this record? This can't be undone.":        "server.deleteSure",

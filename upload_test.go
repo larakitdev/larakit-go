@@ -15,7 +15,8 @@ import (
 func TestUploads(t *testing.T) {
 	o := app.Options()
 	workers(&o)
-	o.Migrations = append(o.Migrations, larakit.RolesMigration)
+	orderMigrations(&o)
+	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	c := laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase, laraveltest.FakeDisk())
 
 	// Only the kinds of file the field accepts.

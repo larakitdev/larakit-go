@@ -27,12 +27,13 @@ func client(t testing.TB, change func(o *laravel.Options)) *laraveltest.Client {
 	t.Helper()
 	o := app.Options()
 	workers(&o)
+	orderMigrations(&o)
 	if change != nil {
 		change(&o)
 	}
 	if p := o.Packages[0].(*larakit.Panel); p.Roles == nil {
 		// With roles on, the panel brings this migration itself.
-		o.Migrations = append(o.Migrations, larakit.RolesMigration)
+		o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	}
 	return laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase)
 }
@@ -89,10 +90,8 @@ func roleClient(t *testing.T) *laraveltest.Client {
 			User:        func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
 			Super:       func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },
 			SuperAdmins: []string{"6"},
-			Screen:      true,
-			// The users of the test app have no email.
-			People: larakit.People{Detail: "name"},
 		}
+		o.Packages[0].(*larakit.Panel).RolesScreen()
 	})
 }
 
@@ -323,6 +322,34 @@ func TestGlobalSearchNeedsASearchableColumn(t *testing.T) {
 	if err := p.Register(nil); err == nil || !strings.Contains(err.Error(), "needs a searchable column") {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestShowCanViewRecordWithRelations(t *testing.T) {
+	queries := 0
+	c := client(t, func(o *laravel.Options) {
+		o.QueryListener = func(_ context.Context, q db.ExecutedQuery) {
+			if strings.Contains(q.SQL, "posts") && !strings.Contains(q.SQL, "post_topic") {
+				queries++
+			}
+		}
+		p := o.Packages[0].(*larakit.Panel)
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				p.Screens[i] = posts.AllowViewRecord(func(_ context.Context, post *app.Post) bool {
+					return post.User != nil && post.User.Name == "Ada"
+				})
+			}
+		}
+	})
+	queries = 0
+	body := c.GetJSON("/admin/api/posts/1").AssertOK().JSON[any]()
+	if got := dig(body, "cells.user.name"); got != "Ada" {
+		t.Errorf("cells.user.name = %v, want Ada", got)
+	}
+	if queries != 1 {
+		t.Errorf("show ran %d posts queries, want 1", queries)
+	}
+	c.GetJSON("/admin/api/posts/30").AssertNotFound()
 }
 
 // protocolFile reads a file of the shared protocol, which only the Larakit repository has: the

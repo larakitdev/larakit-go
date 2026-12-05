@@ -42,8 +42,9 @@ func FileUpload(key, label string) Field {
 }
 
 func (f Field) files(change func(s *FileSettings)) Field {
-	if f.File == nil {
-		panic(fmt.Sprintf("larakit: field %s is not a FileUpload", f.Key))
+	if f.Type != "file" || f.File == nil {
+		f.fileErr = fmt.Errorf("larakit: field %s is not a FileUpload", f.Key)
+		return f
 	}
 	s := *f.File
 	s.Accept = slices.Clone(s.Accept)

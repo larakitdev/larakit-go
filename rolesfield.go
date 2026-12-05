@@ -4,25 +4,59 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
-// rolesFieldType marks, among the panel's types, that roles with a screen are on.
+// rolesFieldType marks, among the panel's types, that the panel has a roles screen.
 const rolesFieldType = "field larakit:roles"
 
 // RolesField gives a person roles in their own form, such as on a users screen. It lists the
 // roles of the database as checkboxes and saves them for the record's id, the same id that
-// [Roles.User] gives. It needs [Roles] with Screen, and follows the rules of the Roles screen:
-// only someone with the "roles" permission sees it, a role with a permission the visitor lacks
-// can't be ticked or unticked, and nobody can change their own roles.
+// [Roles.User] gives. It needs [Panel.RolesScreen], and only someone who may edit roles there
+// sees it. A role with a permission the visitor lacks can't be ticked or unticked, and nobody can
+// change their own roles.
 //
 // The form's In needs no field for it, and fill leaves it alone.
 func RolesField(label string) Field {
-	allow := func(ctx context.Context) bool { return mine(ctx, rolesPermission) }
+	allow := func(ctx context.Context) bool {
+		p := panelOf(ctx)
+		return p != nil && p.rolesScreen != nil && p.rolesScreen.canUpdate(ctx)
+	}
 	return Field{Key: "roles", Label: label, Type: "checkboxes", Choosing: Choosing{Multiple: true}, forRoles: true, see: allow, change: allow}
+}
+
+// mine says whether the visitor has a permission through their roles.
+func mine(ctx context.Context, permission string) bool {
+	g, ok := ctx.Value(givenKey{}).(*granted)
+	return ok && (g.super || g.names[permission])
+}
+
+// holdsAll says whether the visitor has every one of these permissions that the panel knows.
+func (p *Panel) holdsAll(ctx context.Context, names []string) bool {
+	for _, n := range names {
+		if p.known(n) && !p.gate.allows(ctx, n) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Panel) known(name string) bool {
+	return slices.ContainsFunc(p.permissions, func(perm Permission) bool { return perm.Name == name })
+}
+
+func rolePermissions(ctx context.Context, id int64) ([]string, error) {
+	return db.Table(permissionsTable).Where("role_id", "=", id).OrderBy("permission").Pluck[string](ctx, "permission")
+}
+
+// samePerson compares ids as a database may: a database that ignores case or trailing spaces
+// would take "7 " for "7", so nobody gets past the rule about their own roles that way.
+func samePerson(a, b string) bool {
+	return a != "" && strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 // panelOf is the panel of a request that went through it with roles on.
@@ -33,26 +67,16 @@ func panelOf(ctx context.Context) *Panel {
 	return nil
 }
 
-type namedRole struct {
-	ID    int64  `db:"id"`
-	Name  string `db:"name"`
-	Label string `db:"label"`
-}
-
-// allRoles lists the roles with their permissions, and whether the visitor may give each.
-func allRoles(ctx context.Context) ([]namedRole, []bool, error) {
+// allRoles lists the roles of the active tenant, and whether the visitor may give each.
+func allRoles(ctx context.Context) ([]roleRow, []bool, error) {
 	p := panelOf(ctx)
-	rows, err := db.Select[namedRole](ctx, "select id, name, label from "+rolesTable+" order by label, name")
+	rows, perms, _, err := loadRoleRows(ctx, TenantID(ctx))
 	if err != nil || p == nil {
 		return rows, make([]bool, len(rows)), err
 	}
 	yours := make([]bool, len(rows))
 	for i, row := range rows {
-		names, err := rolePermissions(ctx, row.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		yours[i] = p.holdsAll(ctx, names)
+		yours[i] = p.holdsAll(ctx, perms[row.ID])
 	}
 	return rows, yours, nil
 }

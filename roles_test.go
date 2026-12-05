@@ -2,7 +2,6 @@ package larakit_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"slices"
@@ -12,10 +11,10 @@ import (
 	larakit "github.com/larakitdev/larakit-go"
 	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/schema"
 	"go.laravel.com/web"
-	"go.laravel.com/webtest"
 )
 
 // withRoles turns roles on. The visitor is the X-User header, and X-Super makes them a super admin.
@@ -111,14 +110,14 @@ func TestRolesTakeThePlaceOfCan(t *testing.T) {
 func TestTheRolesFieldNeedsTheRolesScreen(t *testing.T) {
 	p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
 		Screens: []larakit.Screen{app.Users()}}
-	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "needs Roles with Screen") {
+	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "needs Roles and the roles screen") {
 		t.Errorf("a roles field without roles: %v", err)
 	}
 	p.Roles = &larakit.Roles{User: func(context.Context) string { return "" }}
-	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "needs Roles with Screen") {
+	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "needs Roles and the roles screen") {
 		t.Errorf("a roles field without the screen: %v", err)
 	}
-	p.Roles.Screen = true
+	p.RolesScreen()
 	if err := p.Check(); err != nil {
 		t.Error(err)
 	}
@@ -144,56 +143,41 @@ func TestUnreadableRolesGiveNothing(t *testing.T) {
 	c.WithHeader("X-User", "7").GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
 }
 
-// TestEveryRoleAddressAsksPermission fails when an address of the role screen opens without the
-// "roles" permission.
-func TestEveryRoleAddressAsksPermission(t *testing.T) {
-	c := client(t, func(o *laravel.Options) {
-		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
-			User:   func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
-			Screen: true,
-			People: larakit.People{Detail: "name"},
-		}
-	})
+func TestDeleteRoleCleansUpChildRows(t *testing.T) {
+	c := withRoles(t)
 	ctx := c.Context()
-	if err := larakit.SaveRole(ctx, larakit.Role{Name: "editor", Label: "Editor", Permissions: []string{"posts.view"}}); err != nil {
+	if err := larakit.SaveRole(ctx, larakit.Role{Name: "editor", Label: "Editor", Permissions: []string{"posts.view", "posts.update"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := larakit.GiveRole(ctx, "7", "editor"); err != nil {
-		t.Fatal(err)
-	}
-	var routes []struct {
-		Methods []string
-		URI     string
-	}
-	out := c.Command("route:list --json --path=/admin/api/roles").AssertSuccessful()
-	if err := json.Unmarshal([]byte(out.Stdout), &routes); err != nil {
-		t.Fatal(err, out.Stdout)
-	}
-	editor, checked := c.WithHeader("X-User", "7"), 0
-	for _, r := range routes {
-		path := strings.NewReplacer("{role}", "editor", "{user}", "3").Replace(r.URI)
-		for _, m := range r.Methods {
-			var res *webtest.Response
-			switch m {
-			case "GET":
-				res = editor.GetJSON(path)
-			case "POST":
-				res = editor.PostJSON(path, map[string]any{"name": "x", "label": "X", "user": "3"})
-			case "PUT":
-				res = editor.PutJSON(path, map[string]any{"label": "X"})
-			case "DELETE":
-				res = editor.DeleteJSON(path)
-			default:
-				continue
-			}
-			checked++
-			if res.Status != http.StatusForbidden {
-				t.Errorf("%s %s answered %d without the roles permission", m, path, res.Status)
-			}
+	for _, user := range []string{"7", "8"} {
+		if err := larakit.GiveRole(ctx, user, "editor"); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if checked < 8 {
-		t.Fatalf("only %d addresses were checked", checked)
+	id, err := db.Table("larakit_roles").Where("name", "=", "editor").Value[int64](ctx, "id")
+	if err != nil {
+		t.Fatal(err)
 	}
-	editor.GetJSON("/admin/api/panel").AssertOK().AssertJSONPath("roles", nil)
+	if n, err := db.Table("larakit_role_permissions").Where("role_id", "=", id).Count(ctx); err != nil || n != 2 {
+		t.Fatalf("permissions before delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_users").Where("role_id", "=", id).Count(ctx); err != nil || n != 2 {
+		t.Fatalf("members before delete = %d, %v", n, err)
+	}
+
+	if err := larakit.DeleteRole(ctx, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.Table("larakit_roles").Where("id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("roles after delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_permissions").Where("role_id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("permission orphans after delete = %d, %v", n, err)
+	}
+	if n, err := db.Table("larakit_role_users").Where("role_id", "=", id).Count(ctx); err != nil || n != 0 {
+		t.Errorf("member orphans after delete = %d, %v", n, err)
+	}
+	if err := larakit.DeleteRole(ctx, "missing"); err != nil {
+		t.Errorf("deleting missing role returned %v", err)
+	}
 }

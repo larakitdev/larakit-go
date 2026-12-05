@@ -2,11 +2,13 @@ package larakit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/model"
@@ -14,19 +16,49 @@ import (
 )
 
 // Widget is one box on the dashboard. [Stats], [BarChart], [LineChart], [ColumnChart],
-// [DoughnutChart] and [List] create one.
+// [DoughnutChart], [PieChart], [AreaChart] and [List] create one.
 type Widget struct {
 	name, label, kind string
 	wide              bool
 	screen            string
 	links             []map[string]any
 	poll              time.Duration
+	empty             string
+	filters           []FilterSpec
+	deferFilters      bool
+	assistive         string
 	allow             func(ctx context.Context) bool
 	gate              gate
 	// sees says whether the visitor may see a screen of the panel, for a List that opens one.
 	sees  func(ctx context.Context, screen string) bool
 	check func(types map[string]bool) error
 	load  func(ctx context.Context) (map[string]any, error)
+}
+
+// FilterSpec describes a filter control attached to a dashboard widget.
+type FilterSpec struct {
+	Name    string   `json:"name"`
+	Label   string   `json:"label"`
+	Options []Choice `json:"options,omitempty"`
+	Default string   `json:"default,omitempty"`
+}
+
+type widgetFiltersKey struct{}
+
+// WidgetFilter returns the active filter value for key during a widget refresh.
+// It reads values from query parameters (`filter_<key>`, `filter.<key>`, or JSON `filters`)
+// and falls back to the filter's configured [FilterSpec.Default].
+func WidgetFilter(ctx context.Context, key string) string {
+	if ctx == nil || key == "" {
+		return ""
+	}
+	if vals, ok := ctx.Value(widgetFiltersKey{}).(map[string]string); ok {
+		return vals[key]
+	}
+	if r, ok := ctx.(*web.Request); ok {
+		return readWidgetFilters(r, nil)[key]
+	}
+	return ""
 }
 
 // Stat is one number on the dashboard.
@@ -58,10 +90,15 @@ type Point struct {
 	Href string
 }
 
-// Series is one line of a line chart, or one color of a bar chart. It has a value for each label.
+// Series is one line of a line chart, one area of an area chart, or one color of a bar chart.
+// It has a value for each label.
 type Series struct {
 	Label  string
 	Values []float64
+	Color  string
+	Fill   bool
+	Smooth bool
+	Stack  string
 }
 
 // Stats shows numbers. load runs each time the widget is shown.
@@ -108,6 +145,21 @@ func DoughnutChart(name, label string, load func(ctx context.Context) ([]Point, 
 	return chart("doughnut", name, label, load)
 }
 
+// PieChart shows how a whole is split into pie slices. Values can't be below zero.
+func PieChart(name, label string, load func(ctx context.Context) ([]Point, error)) *Widget {
+	return chart("pie", name, label, load)
+}
+
+// AreaChart shows how a value changes over time with a filled area, oldest point first.
+func AreaChart(name, label string, load func(ctx context.Context) ([]Point, error)) *Widget {
+	return chart("area", name, label, load)
+}
+
+// AreaSeries shows up to 4 filled or stacked area series over shared labels.
+func AreaSeries(name, label string, load func(ctx context.Context) (labels []string, series []Series, err error)) *Widget {
+	return seriesChart("area", name, label, load)
+}
+
 // ColumnSeries compares up to 4 values for each label in upright bars.
 func ColumnSeries(name, label string, load func(ctx context.Context) (labels []string, series []Series, err error)) *Widget {
 	return seriesChart("column", name, label, load)
@@ -143,7 +195,20 @@ func seriesChart(kind, name, label string, load func(ctx context.Context) ([]str
 					return nil, fmt.Errorf("larakit: widget %s: a value of %q is not a finite number", name, s.Label)
 				}
 			}
-			out = append(out, map[string]any{"label": s.Label, "values": append([]float64{}, s.Values...)})
+			item := map[string]any{"label": s.Label, "values": append([]float64{}, s.Values...)}
+			if s.Color != "" {
+				item["color"] = s.Color
+			}
+			if s.Fill {
+				item["fill"] = true
+			}
+			if s.Smooth {
+				item["smooth"] = true
+			}
+			if s.Stack != "" {
+				item["stack"] = s.Stack
+			}
+			out = append(out, item)
 		}
 		return map[string]any{"labels": append([]string{}, labels...), "series": out}, nil
 	}
@@ -159,7 +224,7 @@ func chart(kind, name, label string, load func(ctx context.Context) ([]Point, er
 			if math.IsNaN(p.Value) || math.IsInf(p.Value, 0) {
 				return nil, fmt.Errorf("larakit: widget %s: the value of %q is not a finite number", name, p.Label)
 			}
-			if kind == "doughnut" && p.Value < 0 {
+			if (kind == "doughnut" || kind == "pie") && p.Value < 0 {
 				return nil, fmt.Errorf("larakit: widget %s: the value of %q is below zero", name, p.Label)
 			}
 			out = append(out, map[string]any{"label": p.Label, "value": p.Value, "href": p.Href})
@@ -247,6 +312,29 @@ func (w *Widget) Link(label, href string) *Widget {
 // Poll loads the widget again and again while the page is visible. The shortest time is 5 seconds.
 func (w *Widget) Poll(every time.Duration) *Widget { w.poll = every; return w }
 
+// Empty sets the message shown when the widget has no data to display.
+func (w *Widget) Empty(msg string) *Widget { w.empty = msg; return w }
+
+// Filters attaches filter controls to the widget. Read active values inside the widget's load
+// function using [WidgetFilter].
+func (w *Widget) Filters(filters ...FilterSpec) *Widget {
+	w.filters = append(w.filters, filters...)
+	return w
+}
+
+// DeferFilters waits to refresh the widget until the visitor clicks Apply on its filters.
+func (w *Widget) DeferFilters(v ...bool) *Widget {
+	if len(v) == 0 {
+		w.deferFilters = true
+	} else {
+		w.deferFilters = v[0]
+	}
+	return w
+}
+
+// Assistive sets accessible helper or screen-reader descriptive text for the widget.
+func (w *Widget) Assistive(text string) *Widget { w.assistive = text; return w }
+
 // Allow decides who may see the widget. The default is everyone in the panel.
 func (w *Widget) Allow(f func(ctx context.Context) bool) *Widget { w.allow = f; return w }
 
@@ -260,7 +348,7 @@ func (w *Widget) allowed(ctx context.Context) bool {
 
 func (w *Widget) prepare(types map[string]bool) error {
 	if w.check == nil {
-		return fmt.Errorf("larakit: create widget %s with Stats, BarChart, LineChart, ColumnChart, DoughnutChart or List", w.name)
+		return fmt.Errorf("larakit: create widget %s with Stats, BarChart, LineChart, ColumnChart, DoughnutChart, PieChart, AreaChart or List", w.name)
 	}
 	if w.screen != "" && w.kind != "list" {
 		return fmt.Errorf("larakit: widget %s: only a List opens records of a screen", w.name)
@@ -268,7 +356,24 @@ func (w *Widget) prepare(types map[string]bool) error {
 	if w.poll != 0 && w.poll < 5*time.Second {
 		return fmt.Errorf("larakit: widget %s can't poll more often than every 5 seconds", w.name)
 	}
-	return errors.Join(checkType(types, widgetTypes, "widget", w.kind), w.check(types))
+	errs := []error{checkType(types, widgetTypes, "widget", w.kind), w.check(types)}
+	seen := map[string]bool{}
+	for _, f := range w.filters {
+		if f.Name == "" || f.Label == "" || seen[f.Name] {
+			errs = append(errs, fmt.Errorf("larakit: widget %s: filter %q needs a unique name and a label", w.name, f.Name))
+			continue
+		}
+		seen[f.Name] = true
+		vals := map[string]bool{}
+		for _, o := range f.Options {
+			v := fmt.Sprint(o.Value)
+			if v == "" || o.Label == "" || vals[v] {
+				errs = append(errs, fmt.Errorf("larakit: widget %s: filter %s choice %q needs a unique value and a label", w.name, f.Name, v))
+			}
+			vals[v] = true
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (w *Widget) define() map[string]any {
@@ -276,7 +381,63 @@ func (w *Widget) define() map[string]any {
 	if links == nil {
 		links = []map[string]any{}
 	}
-	return map[string]any{"name": w.name, "label": w.label, "type": w.kind, "wide": w.wide, "poll": int(w.poll / time.Second), "screen": w.screen, "links": links}
+	out := map[string]any{"name": w.name, "label": w.label, "type": w.kind, "wide": w.wide, "poll": int(w.poll / time.Second), "screen": w.screen, "links": links}
+	if w.empty != "" {
+		out["empty"] = w.empty
+	}
+	if len(w.filters) > 0 {
+		out["filters"] = slices.Clone(w.filters)
+	}
+	if w.deferFilters {
+		out["deferFilters"] = true
+	}
+	if w.assistive != "" {
+		out["assistive"] = w.assistive
+	}
+	return out
+}
+
+func readWidgetFilters(r *web.Request, specs []FilterSpec) map[string]string {
+	vals := make(map[string]string, len(specs))
+	for _, f := range specs {
+		if f.Default != "" {
+			vals[f.Name] = f.Default
+		}
+	}
+	if r == nil || r.URL == nil {
+		return vals
+	}
+	q := r.URL.Query()
+	if raw := q.Get("filters"); raw != "" {
+		var parsed map[string]any
+		if json.Unmarshal([]byte(raw), &parsed) == nil {
+			for k, v := range parsed {
+				if v == nil {
+					delete(vals, k)
+				} else {
+					vals[k] = fmt.Sprint(v)
+				}
+			}
+		}
+	}
+	for k, vs := range q {
+		if name, ok := strings.CutPrefix(k, "filter_"); ok && len(vs) > 0 {
+			vals[name] = vs[0]
+		} else if name, ok := strings.CutPrefix(k, "filter."); ok && len(vs) > 0 {
+			vals[name] = vs[0]
+		}
+	}
+	return vals
+}
+
+func (w *Widget) execute(r *web.Request, dates *DateRange) (map[string]any, error) {
+	if dates != nil {
+		r = r.WithContext(context.WithValue(r, datesKey{}, *dates))
+	}
+	if filters := readWidgetFilters(r, w.filters); len(filters) > 0 {
+		r = r.WithContext(context.WithValue(r, widgetFiltersKey{}, filters))
+	}
+	return w.load(r)
 }
 
 func (p *Panel) widget(r *web.Request) *web.Response {
@@ -293,11 +454,11 @@ func (p *Panel) widget(r *web.Request) *web.Response {
 	if invalid != nil {
 		return invalid
 	}
-	ctx := context.Context(r)
+	var chosenDates *DateRange
 	if p.Dates > 0 {
-		ctx = context.WithValue(ctx, datesKey{}, dates)
+		chosenDates = &dates
 	}
-	data, err := w.load(ctx)
+	data, err := w.execute(r, chosenDates)
 	if err != nil {
 		return web.Fail(err)
 	}

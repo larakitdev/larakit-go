@@ -1,18 +1,11 @@
 package larakit
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"slices"
-	"time"
-
-	"go.laravel.com/date"
-	"go.laravel.com/web"
 )
 
 // What a form does.
@@ -21,53 +14,77 @@ const (
 	Edit   = "edit"
 )
 
-var fieldTypes = []string{"text", "textarea", "rich", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden", "file"}
-
-// Condition is evaluated in the browser. Without values it asks whether the field has any.
-type Condition struct {
-	Field  string   `json:"field"`
-	Values []string `json:"values,omitempty"`
-	Not    bool     `json:"not,omitzero"`
-}
+var fieldTypes = []string{"text", "textarea", "rich", "select", "checkbox", "toggle", "radio", "checkboxes", "buttons", "date", "datetime", "time", "hidden", "file", "tags", "keyvalue", "repeater", "slider", "code", "markdown", "otp"}
 
 // FieldLook is how a field looks and what it helps with. The methods of [Field] set it.
 type FieldLook struct {
-	Helper         string            `json:"helper,omitzero"`
-	Hint           string            `json:"hint,omitzero"`
-	Placeholder    string            `json:"placeholder,omitzero"`
-	Prefix         string            `json:"prefix,omitzero"`
-	Suffix         string            `json:"suffix,omitzero"`
-	HiddenLabel    bool              `json:"hiddenLabel,omitzero"`
-	InlineLabel    bool              `json:"inlineLabel,omitzero"`
-	LabelAbove     bool              `json:"labelAbove,omitzero"`
-	Autofocus      bool              `json:"autofocus,omitzero"`
-	ReadOnly       bool              `json:"readOnly,omitzero"`
-	Required       bool              `json:"required,omitzero"`
-	Input          string            `json:"input,omitzero"`
-	InputMode      string            `json:"inputMode,omitzero"`
-	Autocomplete   string            `json:"autocomplete,omitzero"`
-	Autocapitalize string            `json:"autocapitalize,omitzero"`
-	Mask           string            `json:"mask,omitzero"`
-	Datalist       []string          `json:"datalist,omitempty"`
-	Revealable     bool              `json:"revealable,omitzero"`
-	Copyable       bool              `json:"copyable,omitzero"`
-	Step           any               `json:"step,omitzero"`
-	Min            any               `json:"min,omitzero"`
-	Max            any               `json:"max,omitzero"`
-	MinLength      int               `json:"minLength,omitzero"`
-	MaxLength      int               `json:"maxLength,omitzero"`
-	Rows           int               `json:"rows,omitzero"`
-	Autosize       bool              `json:"autosize,omitzero"`
-	Seconds        bool              `json:"seconds,omitzero"`
-	Inline         bool              `json:"inline,omitzero"`
-	Grouped        bool              `json:"grouped,omitzero"`
-	SelectAll      bool              `json:"selectAll,omitzero"`
-	Columns        int               `json:"columns,omitzero"`
-	Colors         map[string]string `json:"colors,omitempty"`
-	OnColor        string            `json:"onColor,omitzero"`
-	OffColor       string            `json:"offColor,omitzero"`
-	Span           int               `json:"span,omitzero"` // -1 is the whole row
-	Toolbar        []string          `json:"toolbar,omitempty"`
+	Helper             string            `json:"helper,omitzero"`
+	Hint               string            `json:"hint,omitzero"`
+	Placeholder        string            `json:"placeholder,omitzero"`
+	Prefix             string            `json:"prefix,omitzero"`
+	Suffix             string            `json:"suffix,omitzero"`
+	HiddenLabel        bool              `json:"hiddenLabel,omitzero"`
+	InlineLabel        bool              `json:"inlineLabel,omitzero"`
+	LabelAbove         bool              `json:"labelAbove,omitzero"`
+	Autofocus          bool              `json:"autofocus,omitzero"`
+	ReadOnly           bool              `json:"readOnly,omitzero"`
+	Required           bool              `json:"required,omitzero"`
+	Input              string            `json:"input,omitzero"`
+	InputMode          string            `json:"inputMode,omitzero"`
+	Autocomplete       string            `json:"autocomplete,omitzero"`
+	Autocapitalize     string            `json:"autocapitalize,omitzero"`
+	Mask               string            `json:"mask,omitzero"`
+	Datalist           []string          `json:"datalist,omitempty"`
+	Revealable         bool              `json:"revealable,omitzero"`
+	Copyable           bool              `json:"copyable,omitzero"`
+	Step               any               `json:"step,omitzero"`
+	Min                any               `json:"min,omitzero"`
+	Max                any               `json:"max,omitzero"`
+	MinLength          int               `json:"minLength,omitzero"`
+	MaxLength          int               `json:"maxLength,omitzero"`
+	Rows               int               `json:"rows,omitzero"`
+	Autosize           bool              `json:"autosize,omitzero"`
+	Seconds            bool              `json:"seconds,omitzero"`
+	Inline             bool              `json:"inline,omitzero"`
+	Grouped            bool              `json:"grouped,omitzero"`
+	SelectAll          bool              `json:"selectAll,omitzero"`
+	Columns            int               `json:"columns,omitzero"`
+	Colors             map[string]string `json:"colors,omitempty"`
+	Color              string            `json:"color,omitzero"`
+	Variant            string            `json:"variant,omitzero"`
+	Size               string            `json:"size,omitzero"`
+	FullWidth          bool              `json:"fullWidth,omitzero"`
+	OnColor            string            `json:"onColor,omitzero"`
+	OffColor           string            `json:"offColor,omitzero"`
+	Span               int               `json:"span,omitzero"` // -1 is the whole row
+	Toolbar            []string          `json:"toolbar,omitempty"`
+	MinHeight          int               `json:"minHeight,omitzero"`
+	MaxHeight          int               `json:"maxHeight,omitzero"`
+	Separator          string            `json:"separator,omitzero"`
+	Suggestions        []string          `json:"suggestions,omitempty"`
+	MinItems           int               `json:"minItems,omitzero"`
+	MaxItems           int               `json:"maxItems,omitzero"`
+	KeyLabel           string            `json:"keyLabel,omitzero"`
+	ValueLabel         string            `json:"valueLabel,omitzero"`
+	KeyPlaceholder     string            `json:"keyPlaceholder,omitzero"`
+	ValuePlaceholder   string            `json:"valuePlaceholder,omitzero"`
+	AddLabel           string            `json:"addLabel,omitzero"`
+	EditableKeys       *bool             `json:"editableKeys,omitempty"`
+	EditableValues     *bool             `json:"editableValues,omitempty"`
+	Reorderable        bool              `json:"reorderable,omitzero"`
+	Fields             []Field           `json:"fields,omitempty"`
+	ItemLabel          string            `json:"itemLabel,omitzero"`
+	Collapsible        bool              `json:"collapsible,omitzero"`
+	Collapsed          bool              `json:"collapsed,omitzero"`
+	Cloneable          bool              `json:"cloneable,omitzero"`
+	Table              bool              `json:"table,omitzero"`
+	Range              bool              `json:"range,omitzero"`
+	Marks              bool              `json:"marks,omitzero"`
+	Language           string            `json:"language,omitzero"`
+	Wrap               bool              `json:"wrap,omitzero"`
+	Length             int               `json:"length,omitzero"`
+	Numeric            bool              `json:"numeric,omitzero"`
+	SubmitOnCompletion bool              `json:"submitOnCompletion,omitzero"`
 }
 
 // Field is one form field. Its key is a column of the model and a JSON name of the input.
@@ -94,149 +111,10 @@ type Field struct {
 	holds      reflect.Type
 	path       path
 	forRoles   bool // a RolesField, whose value is kept with the roles, not in the model
+	fileErr    error
 }
 
 func (Field) item() {}
-
-// Item is what a form consists of: a [Field] or a [Group].
-type Item interface{ item() }
-
-// Group arranges fields. [Section], [Fieldset] and [Grid] make one.
-type Group struct {
-	Type        string      `json:"type"`
-	Heading     string      `json:"heading,omitzero"`
-	Text        string      `json:"description,omitzero"`
-	Grid        int         `json:"columns,omitzero"`
-	Width       int         `json:"span,omitzero"`
-	CanCollapse bool        `json:"collapsible,omitzero"`
-	StartClosed bool        `json:"collapsed,omitzero"`
-	IsAside     bool        `json:"aside,omitzero"`
-	IsCompact   bool        `json:"compact,omitzero"`
-	Visible     []Condition `json:"visibleWhen,omitempty"`
-	Items       []any       `json:"items"`
-	items       []Item
-}
-
-func (Group) item() {}
-
-// Section is a card with a heading.
-func Section(heading string, items ...Item) Group {
-	return Group{Type: "section", Heading: heading, items: items}
-}
-
-// Fieldset is a border with a label.
-func Fieldset(label string, items ...Item) Group {
-	return Group{Type: "fieldset", Heading: label, items: items}
-}
-
-// Tabs shows one [Tab] at a time.
-func Tabs(tabs ...Group) Group {
-	items := make([]Item, len(tabs))
-	for i, t := range tabs {
-		items[i] = t
-	}
-	return Group{Type: "tabs", items: items}
-}
-
-// Tab is one tab of [Tabs]. A tab with an error opens by itself.
-func Tab(label string, items ...Item) Group {
-	return Group{Type: "tab", Heading: label, items: items}
-}
-
-// Grid puts fields next to each other. On a phone they are below each other.
-func Grid(columns int, items ...Item) Group {
-	return Group{Type: "grid", Grid: columns, items: items}
-}
-
-// Description is small text below the heading of a section.
-func (g Group) Description(text string) Group { g.Text = text; return g }
-
-// Columns sets how many fields are next to each other.
-func (g Group) Columns(n int) Group { g.Grid = n; return g }
-
-// Span is how many columns of the form around it the group takes.
-func (g Group) Span(n int) Group { g.Width = n; return g }
-
-// SpanFull makes the group as wide as the form around it.
-func (g Group) SpanFull() Group { g.Width = -1; return g }
-
-// Collapsible lets users close a section.
-func (g Group) Collapsible() Group { g.CanCollapse = true; return g }
-
-// Collapsed closes a section at first. Users can open it.
-func (g Group) Collapsed() Group { g.CanCollapse, g.StartClosed = true, true; return g }
-
-// Aside puts the heading of a section next to its fields.
-func (g Group) Aside() Group { g.IsAside = true; return g }
-
-// Compact makes a section smaller.
-func (g Group) Compact() Group { g.IsCompact = true; return g }
-
-// VisibleWhen shows the group only while a field has one of the values, or any without values.
-func (g Group) VisibleWhen(field string, values ...string) Group {
-	g.Visible = append(slices.Clone(g.Visible), Condition{Field: field, Values: values})
-	return g
-}
-
-// HiddenWhen hides the group while a field has one of the values, or any without values.
-func (g Group) HiddenWhen(field string, values ...string) Group {
-	g.Visible = append(slices.Clone(g.Visible), Condition{Field: field, Values: values, Not: true})
-	return g
-}
-
-// layout gives the fields in order, and where each of them is.
-func layout(items []Item) (fields []Field, places []any) {
-	places = []any{}
-	for _, it := range items {
-		switch it := it.(type) {
-		case Field:
-			fields = append(fields, it)
-			places = append(places, map[string]any{"field": it.Key})
-		case Group:
-			in, at := layout(it.items)
-			fields = append(fields, in...)
-			it.Items = at
-			places = append(places, it)
-		}
-	}
-	return fields, places
-}
-
-func checkLayout(items []Item, keys map[string]bool, parent string) error {
-	var errs []error
-	for _, it := range items {
-		kind := "field"
-		if g, ok := it.(Group); ok {
-			kind = g.Type
-		}
-		if (parent == "tabs") != (kind == "tab") {
-			errs = append(errs, errors.New("larakit: tabs hold tabs, and a tab is only in tabs"))
-		}
-		switch it := it.(type) {
-		case Field:
-			errs = append(errs, checkConditions(it.Key, keys, it.Visible, it.Needed, it.Locked))
-		case Group:
-			name := it.Type + " " + it.Heading
-			if it.Grid < 0 || it.Grid > 12 || it.Width < -1 || it.Width > 12 {
-				errs = append(errs, fmt.Errorf("larakit: %s: a form has from 1 to 12 columns", name))
-			}
-			if it.Type != "section" && (it.CanCollapse || it.IsAside || it.IsCompact || it.Text != "") {
-				errs = append(errs, fmt.Errorf("larakit: %s: only a section can have a description, close, be aside or compact", name))
-			}
-			errs = append(errs, checkConditions(name, keys, it.Visible), checkLayout(it.items, keys, it.Type))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func checkConditions(name string, keys map[string]bool, lists ...[]Condition) error {
-	for _, c := range slices.Concat(lists...) {
-		if !keys[c.Field] {
-			return fmt.Errorf("larakit: field %s depends on %q, which is not a field of the form", name, c.Field)
-		}
-	}
-	return nil
-}
 
 func TextInput(key, label string) Field { return Field{Key: key, Label: label, Type: "text"} }
 func Textarea(key, label string) Field  { return Field{Key: key, Label: label, Type: "textarea"} }
@@ -275,6 +153,29 @@ func TimePicker(key, label string) Field { return Field{Key: key, Label: label, 
 
 // HiddenField sends a value that nobody sees. A visitor can still change it, so the form's Rules must check it.
 func HiddenField(key string) Field { return Field{Key: key, Label: key, Type: "hidden"} }
+
+// TagsInput edits a list of short text tags.
+func TagsInput(key, label string) Field { return Field{Key: key, Label: label, Type: "tags"} }
+
+// KeyValue edits a map of string keys to string values.
+func KeyValue(key, label string) Field { return Field{Key: key, Label: label, Type: "keyvalue"} }
+
+// Repeater edits a list of structured items, each with the given subfields.
+func Repeater(key, label string, fields ...Field) Field {
+	return Field{Key: key, Label: label, Type: "repeater", Look: FieldLook{Fields: fields}}
+}
+
+// Slider chooses a number or numeric range along a track.
+func Slider(key, label string) Field { return Field{Key: key, Label: label, Type: "slider"} }
+
+// CodeEditor edits source code with syntax highlighting.
+func CodeEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "code"} }
+
+// MarkdownEditor edits Markdown text with formatting and height controls.
+func MarkdownEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "markdown"} }
+
+// OneTimeCode edits a verification code split into character boxes.
+func OneTimeCode(key, label string) Field { return Field{Key: key, Label: label, Type: "otp"} }
 
 // CustomField edits a value with a plugin's component. kind is "plugin/name".
 func CustomField(kind, key, label string) Field { return Field{Key: key, Label: label, Type: kind} }
@@ -390,8 +291,15 @@ func (f Field) Tel() Field    { f.Look.Input = "tel"; return f }
 func (f Field) URL() Field    { f.Look.Input = "url"; return f }
 func (f Field) Search() Field { f.Look.Input = "search"; return f }
 
-// Numeric sends a number.
-func (f Field) Numeric() Field { f.Look.Input = "number"; return f }
+// Numeric sends a number, or restricts a [OneTimeCode] field to digits.
+func (f Field) Numeric() Field {
+	if f.Type == "otp" {
+		f.Look.Numeric = true
+		return f
+	}
+	f.Look.Input = "number"
+	return f
+}
 
 // Integer sends a whole number.
 func (f Field) Integer() Field { f.Look.Input, f.Look.Step = "number", 1; return f }
@@ -463,8 +371,19 @@ func (f Field) SelectAll() Field { f.Look.SelectAll = true; return f }
 // Columns spreads options over columns.
 func (f Field) Columns(n int) Field { f.Look.Columns = n; return f }
 
-// Colors colors chosen toggle buttons: value to gray, primary, info, success, warning or danger.
+// Colors colors chosen toggle buttons: gray, primary, info, success, warning, danger, indigo, purple, rose, orange, teal or cyan.
 func (f Field) Colors(colors map[string]string) Field { f.Look.Colors = colors; return f }
+
+// Variant sets how toggle buttons look when chosen: solid, soft or outline.
+func (f Field) Variant(style string) Field { f.Look.Variant = style; return f }
+
+// Solid, Soft and Outline set the chosen style of toggle buttons.
+func (f Field) Solid() Field   { f.Look.Variant = "solid"; return f }
+func (f Field) Soft() Field    { f.Look.Variant = "soft"; return f }
+func (f Field) Outline() Field { f.Look.Variant = "outline"; return f }
+
+// Size sets how large toggle buttons are: xs, sm, md or lg.
+func (f Field) Size(size string) Field { f.Look.Size = size; return f }
 
 // OnColor and OffColor are the colors of a toggle.
 func (f Field) OnColor(color string) Field  { f.Look.OnColor = color; return f }
@@ -476,7 +395,96 @@ func (f Field) Span(n int) Field { f.Look.Span = n; return f }
 // SpanFull makes the field as wide as the form.
 func (f Field) SpanFull() Field { f.Look.Span = -1; return f }
 
+// Tone sets the accent color of a [TagsInput] or [Slider].
+func (f Field) Tone(color string) Field { f.Look.Color = color; return f }
+
+// FullWidth stretches [ToggleButtons] across the available width.
+func (f Field) FullWidth() Field { f.Look.FullWidth = true; return f }
+
+// MinHeight sets the minimum height in pixels of a [RichEditor] or [MarkdownEditor].
+func (f Field) MinHeight(px int) Field { f.Look.MinHeight = px; return f }
+
+// MaxHeight sets the maximum height in pixels of a [RichEditor] or [MarkdownEditor].
+func (f Field) MaxHeight(px int) Field { f.Look.MaxHeight = px; return f }
+
+// Separator sets a delimiter that commits a tag as the user types in a [TagsInput].
+func (f Field) Separator(s string) Field { f.Look.Separator = s; return f }
+
+// Suggestions sets autocomplete tag suggestions for a [TagsInput].
+func (f Field) Suggestions(s ...string) Field { f.Look.Suggestions = s; return f }
+
+// MinItems sets the minimum number of items in a [TagsInput] or [Repeater].
+func (f Field) MinItems(n int) Field { f.Look.MinItems = n; return f }
+
+// KeyLabel sets the key column header in a [KeyValue] field.
+func (f Field) KeyLabel(s string) Field { f.Look.KeyLabel = s; return f }
+
+// ValueLabel sets the value column header in a [KeyValue] field.
+func (f Field) ValueLabel(s string) Field { f.Look.ValueLabel = s; return f }
+
+// KeyPlaceholder sets the placeholder for key inputs in a [KeyValue] field.
+func (f Field) KeyPlaceholder(s string) Field { f.Look.KeyPlaceholder = s; return f }
+
+// ValuePlaceholder sets the placeholder for value inputs in a [KeyValue] field.
+func (f Field) ValuePlaceholder(s string) Field { f.Look.ValuePlaceholder = s; return f }
+
+// AddLabel sets the text of the add button in a [KeyValue] or [Repeater].
+func (f Field) AddLabel(s string) Field { f.Look.AddLabel = s; return f }
+
+// DisableEditingKeys prevents users from changing existing keys in a [KeyValue] field.
+func (f Field) DisableEditingKeys() Field {
+	v := false
+	f.Look.EditableKeys = &v
+	return f
+}
+
+// DisableEditingValues prevents users from changing existing values in a [KeyValue] field.
+func (f Field) DisableEditingValues() Field {
+	v := false
+	f.Look.EditableValues = &v
+	return f
+}
+
+// Reorderable lets users drag items to reorder them in a [KeyValue] or [Repeater].
+func (f Field) Reorderable() Field { f.Look.Reorderable = true; return f }
+
+// ItemLabel sets which subfield key labels each collapsed row of a [Repeater].
+func (f Field) ItemLabel(fieldKey string) Field { f.Look.ItemLabel = fieldKey; return f }
+
+// Collapsible lets users collapse individual rows of a [Repeater].
+func (f Field) Collapsible() Field { f.Look.Collapsible = true; return f }
+
+// Collapsed starts every row of a [Repeater] collapsed.
+func (f Field) Collapsed() Field { f.Look.Collapsible, f.Look.Collapsed = true, true; return f }
+
+// Cloneable lets users duplicate a row of a [Repeater].
+func (f Field) Cloneable() Field { f.Look.Cloneable = true; return f }
+
+// Table displays a [Repeater] as a compact table instead of stacked cards.
+func (f Field) Table() Field { f.Look.Table = true; return f }
+
+// Range turns a [Slider] into a two-thumb range selector.
+func (f Field) Range() Field { f.Look.Range = true; return f }
+
+// Marks shows tick marks along a [Slider].
+func (f Field) Marks() Field { f.Look.Marks = true; return f }
+
+// Language sets the syntax highlighting language for a [CodeEditor].
+func (f Field) Language(lang string) Field { f.Look.Language = lang; return f }
+
+// Wrap wraps long lines in a [CodeEditor].
+func (f Field) Wrap() Field { f.Look.Wrap = true; return f }
+
+// Length sets how many character boxes a [OneTimeCode] field shows.
+func (f Field) Length(n int) Field { f.Look.Length = n; return f }
+
+// SubmitOnCompletion submits the form as soon as all boxes of a [OneTimeCode] field are filled.
+func (f Field) SubmitOnCompletion() Field { f.Look.SubmitOnCompletion = true; return f }
+
 func (f Field) checkLook() error {
+	if f.fileErr != nil {
+		return f.fileErr
+	}
 	l := f.Look
 	fail := func(text string) error { return fmt.Errorf("larakit: field %s: %s", f.Key, text) }
 	if f.Type != "text" && (l.Input != "" || l.Mask != "" || l.Copyable) {
@@ -491,11 +499,98 @@ func (f Field) checkLook() error {
 	if l.Span < -1 || l.Span > 12 || l.Columns < 0 || l.Columns > 12 {
 		return fail("there are from 1 to 12 columns")
 	}
-	if (l.Autosize || l.Rows != 0) && f.Type != "textarea" {
-		return fail("only a textarea has rows")
+	if l.Autosize && f.Type != "textarea" {
+		return fail("only a textarea has autosize")
+	}
+	if l.Rows != 0 && f.Type != "textarea" && f.Type != "code" {
+		return fail("only a textarea or code editor has rows")
+	}
+	if l.Rows < 0 {
+		return fail("rows must be positive")
 	}
 	if len(l.Toolbar) > 0 && f.Type != "rich" {
 		return fail("only a rich editor has a toolbar")
+	}
+	if l.Variant != "" && f.Type != "buttons" {
+		return fail("only toggle buttons have a variant")
+	}
+	if l.Variant != "" && !slices.Contains(toggleVariants, l.Variant) {
+		return fail("there is no toggle button variant " + l.Variant)
+	}
+	if l.Size != "" && f.Type != "buttons" {
+		return fail("only toggle buttons have a size")
+	}
+	if l.Size != "" && !slices.Contains(buttonSizes, l.Size) {
+		return fail("there is no size " + l.Size)
+	}
+	if l.FullWidth && f.Type != "buttons" {
+		return fail("only toggle buttons can be full width")
+	}
+	if l.Color != "" && f.Type != "tags" && f.Type != "slider" {
+		return fail("only a tags input or slider has a tone color")
+	}
+	if l.Color != "" && !slices.Contains(tones, l.Color) {
+		return fail("there is no color " + l.Color)
+	}
+	if (l.MinHeight != 0 || l.MaxHeight != 0) && f.Type != "rich" && f.Type != "markdown" {
+		return fail("only a rich or markdown editor has min or max height")
+	}
+	if l.MinHeight < 0 || l.MaxHeight < 0 {
+		return fail("height cannot be negative")
+	}
+	if l.MaxHeight > 0 && l.MinHeight > l.MaxHeight {
+		return fail("minHeight cannot exceed maxHeight")
+	}
+	if (l.Separator != "" || len(l.Suggestions) > 0) && f.Type != "tags" {
+		return fail("only a tags input has separator or suggestions")
+	}
+	if (l.MinItems != 0 || l.MaxItems != 0) && f.Type != "tags" && f.Type != "repeater" {
+		return fail("only a tags input or repeater has minItems or maxItems")
+	}
+	if l.MinItems < 0 || l.MaxItems < 0 {
+		return fail("minItems and maxItems cannot be negative")
+	}
+	if l.MaxItems > 0 && l.MinItems > l.MaxItems {
+		return fail("minItems cannot exceed maxItems")
+	}
+	if (l.KeyLabel != "" || l.ValueLabel != "" || l.KeyPlaceholder != "" || l.ValuePlaceholder != "" || l.EditableKeys != nil || l.EditableValues != nil) && f.Type != "keyvalue" {
+		return fail("only a key-value field has key/value labels or editing options")
+	}
+	if (l.AddLabel != "" || l.Reorderable) && f.Type != "keyvalue" && f.Type != "repeater" {
+		return fail("only a key-value or repeater field has addLabel or reorderable")
+	}
+	if (l.ItemLabel != "" || l.Collapsible || l.Collapsed || l.Cloneable || l.Table || len(l.Fields) > 0) && f.Type != "repeater" {
+		return fail("only a repeater has itemLabel, collapsible, collapsed, cloneable, table or subfields")
+	}
+	if f.Type == "repeater" {
+		if len(l.Fields) == 0 {
+			return fail("repeater must have at least one field")
+		}
+		seen := map[string]bool{}
+		for _, sub := range l.Fields {
+			if sub.Key == "" || seen[sub.Key] {
+				return fail("repeater fields must have unique non-empty keys")
+			}
+			seen[sub.Key] = true
+			if sub.Type == "repeater" || sub.Type == "file" {
+				return fail("repeater cannot contain a nested repeater or file field")
+			}
+			if err := errors.Join(sub.checkLook(), sub.checkChoices()); err != nil {
+				return err
+			}
+		}
+	}
+	if (l.Range || l.Marks) && f.Type != "slider" {
+		return fail("only a slider has range or marks")
+	}
+	if (l.Language != "" || l.Wrap) && f.Type != "code" {
+		return fail("only a code editor has language or wrap")
+	}
+	if (l.Length != 0 || l.Numeric || l.SubmitOnCompletion) && f.Type != "otp" {
+		return fail("only a one-time code field has length, numeric or submitOnCompletion")
+	}
+	if f.Type == "otp" && l.Length != 0 && (l.Length < 2 || l.Length > 12) {
+		return fail("one-time code length must be between 2 and 12")
 	}
 	for _, c := range l.Colors {
 		if !slices.Contains(tones, c) {
@@ -515,209 +610,39 @@ func (f Field) checkLook() error {
 	return nil
 }
 
-func (f Field) secret() bool { return f.Look.Input == "password" }
-
-// seen reports whether this visitor sees the field in a form.
-func (f Field) seen(ctx context.Context, form string) bool {
-	return !slices.Contains(f.HiddenIn, form) && (f.see == nil || f.see(ctx))
-}
-
-// open reports whether this visitor may change the field in a form.
-func (f Field) open(ctx context.Context, form string) bool {
-	return f.seen(ctx, form) && !slices.Contains(f.DisabledIn, form) && (f.change == nil || f.change(ctx))
-}
-
-// formFields are the fields as this user may see them.
-func (s *Resource[T]) formFields(ctx context.Context) []Field {
-	list := []Field{}
-	for _, f := range s.fields {
-		see, change := []string{}, []string{}
-		for _, form := range []string{Create, Edit} {
-			if !f.seen(ctx, form) {
-				see = append(see, form)
-			} else if !f.open(ctx, form) {
-				change = append(change, form)
-			}
-		}
-		if len(see) == 2 {
-			continue
-		}
-		f.HiddenIn, f.DisabledIn = see, change
-		if f.forRoles {
-			f.Options = roleChoices(ctx)
-		}
-		if !f.Choosing.New.allowed(ctx) {
-			f.Choosing.New = nil
-		}
-		list = append(list, f)
-	}
-	return list
-}
-
-// value reads a field as the form sends it.
-func (f Field) value(m any) any {
-	v := f.path.read(m)
-	if f.linked != nil {
-		return f.linked(v)
-	}
-	switch at := v.(type) {
-	case nil:
-		if f.Type == "text" && f.Look.Input != "number" || f.Type == "textarea" || f.Type == "rich" {
-			return ""
-		}
-	case time.Time:
-		if at.IsZero() {
-			return nil
-		}
-		switch f.Type {
-		case "date":
-			return at.UTC().Format(time.DateOnly)
-		case "datetime":
-			return at.UTC().Format(time.RFC3339)
-		case "time":
-			return at.UTC().Format(time.TimeOnly)
-		}
-	case date.Date:
-		if at.IsZero() {
-			return nil
-		}
-	}
-	return v
-}
-
-// guarded are the fields that this visitor may not change here.
-func (s *Resource[T]) guarded(ctx context.Context, form string) []Field {
-	var list []Field
-	for _, f := range s.fields {
-		if !f.open(ctx, form) {
-			list = append(list, f)
-		}
-	}
-	return list
-}
-
-// held is what the record holds in these fields, to notice that it has changed.
-func held(ctx context.Context, fields []Field, m any, key string) (map[string]any, string, error) {
-	values := map[string]any{}
-	for _, f := range fields {
-		if f.forRoles {
-			roles, err := RolesOf(ctx, key)
-			if err != nil {
-				return nil, "", err
-			}
-			values[f.Key] = roles
-		} else if !f.secret() {
-			values[f.Key] = f.value(m)
-		}
-	}
-	raw, err := json.Marshal(values)
-	return values, string(raw), err
-}
-
-// guard puts the server's own values in place of what was sent for these fields. A field without
-// a value is as if nothing had been sent. Keys that are no field of the form are dropped, so
-// nothing the form doesn't show reaches the input.
-func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (*web.Request, error) {
-	if !r.IsJSON() {
-		return nil, web.Errorf(415, "%s", say(r, "server.notJson"))
-	}
-	raw, err := r.JSON[map[string]json.RawMessage]()
-	if err != nil {
-		return nil, err
-	}
-	stranger := false
-	for key := range raw {
-		if !slices.ContainsFunc(all, func(f Field) bool { return f.Key == key }) {
-			delete(raw, key)
-			stranger = true
-		}
-	}
-	if len(fields) == 0 && !stranger {
-		return r, nil
-	}
-	// Middleware may have changed texts, such as by trimming them. Numbers stay exactly as sent.
-	sent, err := r.Bind[map[string]any]()
-	if err != nil {
-		return nil, err
-	}
-	body := map[string]any{}
-	for key, v := range raw {
-		if len(v) > 0 && (v[0] == '"' || v[0] == 'n') {
-			body[key] = sent[key]
-		} else {
-			body[key] = v
-		}
-	}
-	for _, f := range fields {
-		delete(body, f.Key)
-		if v, ok := values[f.Key]; ok {
-			body[f.Key] = v
-		}
-	}
-	out, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	h := r.Request.Clone(r.Context())
-	h.Body, h.ContentLength = io.NopCloser(bytes.NewReader(out)), int64(len(out))
-	h.Header.Del("Transfer-Encoding")
-	// The application, such as its database, comes with the context.
-	own := web.NewRequest(h).WithContext(r)
-	own.SetRoute(r.Route())
-	own.SetLimits(r.Limits())
-	if r.HasSession() {
-		own.SetSession(r.Session())
-	}
-	return own, nil
-}
-
-// starts are the defaults of these fields.
-func starts(fields []Field) map[string]any {
-	values := map[string]any{}
-	for _, f := range fields {
-		if f.Start != nil {
-			values[f.Key] = f.Start
-		}
-	}
-	return values
-}
-
-// FormColumns sets how many fields of the form are next to each other. On a phone there is one.
-func (s *Resource[T]) FormColumns(n int) *Resource[T] { s.formColumns = n; return s }
-
-// FormWidth is how wide the form is: sm, md, lg, xl or full.
-func (s *Resource[T]) FormWidth(width string) *Resource[T] { s.formWidth = width; return s }
-
-func (s *Resource[T]) checkForm() error {
+func checkFieldTypes(types map[string]bool, fields []Field) error {
 	var errs []error
-	keys := map[string]bool{}
-	for _, f := range s.fields {
-		if keys[f.Key] {
-			errs = append(errs, fmt.Errorf("larakit: %s has two fields named %s", s.name, f.Key))
+	for _, f := range fields {
+		errs = append(errs, checkType(types, fieldTypes, "field", f.Type))
+		if f.Choosing.New != nil {
+			errs = append(errs, checkFieldTypes(types, f.Choosing.New.Fields))
 		}
-		keys[f.Key] = true
-		errs = append(errs, f.checkLook())
+		if len(f.Look.Fields) > 0 {
+			errs = append(errs, checkFieldTypes(types, f.Look.Fields))
+		}
 	}
-	if s.formColumns < 0 || s.formColumns > 12 {
-		errs = append(errs, fmt.Errorf("larakit: %s: a form has from 1 to 12 columns", s.name))
-	}
-	if s.formWidth != "" && !slices.Contains([]string{"sm", "md", "lg", "xl", "full"}, s.formWidth) {
-		errs = append(errs, fmt.Errorf("larakit: %s: there is no form width %s", s.name, s.formWidth))
-	}
-	return errors.Join(append(errs, checkLayout(s.items, keys, ""))...)
+	return errors.Join(errs...)
 }
 
-func (s *Resource[T]) formLayout() map[string]any {
-	_, places := layout(s.items)
-	form := map[string]any{"items": places}
-	if s.formColumns > 0 {
-		form["columns"] = s.formColumns
+func fieldIcons(fields []Field) []string {
+	var names []string
+	for _, f := range fields {
+		for _, o := range f.Options {
+			if o.Icon != "" {
+				names = append(names, o.Icon)
+			}
+		}
+		if f.Choosing.New != nil {
+			names = append(names, fieldIcons(f.Choosing.New.Fields)...)
+		}
+		if len(f.Look.Fields) > 0 {
+			names = append(names, fieldIcons(f.Look.Fields)...)
+		}
 	}
-	if s.formWidth != "" {
-		form["width"] = s.formWidth
-	}
-	return form
+	return names
 }
+
+func (f Field) secret() bool { return f.Look.Input == "password" }
 
 func hasOptions(kind string) bool {
 	return kind == "select" || kind == "radio" || kind == "checkboxes" || kind == "buttons"

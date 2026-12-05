@@ -52,8 +52,15 @@ func (s *Resource[T]) HeaderActions(a ...action.Action[None]) *Resource[T] { s.h
 func checkAsk(name string, form any, types map[string]bool) error {
 	fields, _ := form.([]Field)
 	var errs []error
+	seen := map[string]bool{}
 	for _, f := range fields {
-		errs = append(errs, checkType(types, fieldTypes, "field", f.Type), f.checkChoices())
+		if f.Key == "" {
+			errs = append(errs, fmt.Errorf("larakit: action %s has a field without a key", name))
+		} else if seen[f.Key] {
+			errs = append(errs, fmt.Errorf("larakit: action %s has two fields named %s", name, f.Key))
+		}
+		seen[f.Key] = true
+		errs = append(errs, checkFieldTypes(types, []Field{f}), f.checkLook(), f.checkChoices())
 		if f.Choosing.Remote || f.Choosing.New != nil || f.Type == "hidden" || f.Type == "file" {
 			errs = append(errs, fmt.Errorf("larakit: action %s: a field of an action's form can't be remote, create options, be hidden or upload files", name))
 		}
@@ -75,15 +82,29 @@ func (s *Resource[T]) headerInfo(ctx context.Context) []action.Info {
 }
 
 func (s *Resource[T]) headerAct(r *web.Request) *web.Response {
-	name := r.PathValue("action")
-	if !slices.ContainsFunc(s.headers, func(a action.Action[None]) bool { return a.Name() == name }) {
-		return web.Abort(404)
+	return execAction(r, s.headers, s.gate, s.name+".action", &None{})
+}
+
+func actionIcons(a action.Info) []string {
+	names := []string{a.Symbol}
+	if fields, ok := a.Form.([]Field); ok {
+		names = append(names, fieldIcons(fields)...)
 	}
-	if !s.gate.allows(r, s.name+".action."+name) {
+	return names
+}
+
+func execAction[T any](r *web.Request, actions []action.Action[T], g gate, perm string, target *T) *web.Response {
+	name := r.PathValue("action")
+	if !g.allows(r, perm+"."+name) {
 		return web.Abort(403)
 	}
-	msg, err := action.Execute(r, s.headers, name, &None{})
+	if !slices.ContainsFunc(actions, func(a action.Action[T]) bool { return a.Name() == name }) {
+		return web.Abort(404)
+	}
+	msg, err := action.Execute(r, actions, name, target)
 	switch {
+	case errors.Is(err, action.ErrNotFound):
+		return web.Abort(404)
 	case errors.Is(err, action.ErrForbidden):
 		return web.Abort(403)
 	case err != nil:

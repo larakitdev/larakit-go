@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/larakitdev/larakit-go/action"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
@@ -100,6 +101,10 @@ type Panel struct {
 	Logout func(r *web.Request) error
 	// Links are buttons in the topbar.
 	Links []Link
+	// TopbarActions are native action buttons in the topbar.
+	TopbarActions []action.Action[None]
+	// Hooks are native UI elements attached to named render hook slots.
+	Hooks []RenderHook
 	// Notifications puts a bell in the topbar.
 	Notifications *Notifications
 	// Logo is a picture in place of the name, such as "/img/logo.svg". LogoDark is the one for dark mode.
@@ -116,9 +121,12 @@ type Panel struct {
 	Roles *Roles
 	// Plugins add screens, widgets, looks and components.
 	Plugins     []*Plugin
+	tenancy     func(ctx context.Context) ([]Tenant, error)
+	rolesScreen *rolesScreen
 	screens     []Screen
 	widgets     []*Widget
 	permissions []Permission
+	gate        gate
 }
 
 var (
@@ -137,21 +145,18 @@ func (p *Panel) Check() error {
 	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
 		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
 	}
-	if p.Roles != nil && p.Roles.Screen {
-		var err error
-		if p.Roles.people, err = p.Roles.People.prepared(); err != nil {
-			return err
-		}
-	}
 	types, presets, err := p.plugins()
 	if err != nil {
 		return err
 	}
-	types[rolesFieldType] = p.Roles != nil && p.Roles.Screen
+	types[rolesFieldType] = p.Roles != nil && p.rolesScreen != nil
 	p.screens, p.widgets = slices.Clone(p.Screens), slices.Clone(p.Dashboard)
 	for _, plugin := range p.Plugins {
 		p.screens = append(p.screens, plugin.Screens...)
 		p.widgets = append(p.widgets, plugin.Dashboard...)
+	}
+	if p.rolesScreen != nil {
+		p.screens = append(p.screens, p.rolesScreen)
 	}
 	if p.Dates < 0 || p.Dates > 366 {
 		return errors.New("larakit: Panel.Dates must be from 0 to 366")
@@ -169,9 +174,6 @@ func (p *Panel) Check() error {
 	}
 	// "page" and "widget" start the permissions of pages and widgets, so a screen named so could share one.
 	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true, "page": true, "widget": true}
-	if p.Roles != nil && p.Roles.Screen {
-		seen["roles"] = true
-	}
 	for _, s := range p.screens {
 		if !validName.MatchString(s.key()) || seen[s.key()] {
 			return fmt.Errorf("larakit: resource name %q is invalid, reserved or used twice", s.key())
@@ -190,7 +192,7 @@ func (p *Panel) Check() error {
 			return err
 		}
 	}
-	if err := p.checkBar(); err != nil {
+	if err := p.checkBar(types); err != nil {
 		return err
 	}
 	widgets := map[string]bool{}
@@ -212,9 +214,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if err := p.Check(); err != nil {
 		return err
 	}
-	if p.Roles != nil {
+	if p.Roles != nil || p.rolesScreen != nil {
 		// The tables of the roles come with them, so a panel without roles has none.
-		app.Migrations(rolesMigration)
+		app.Migrations(rolesMigration, rolesTenantMigration)
 	}
 	for _, plugin := range p.Plugins {
 		if plugin.Files != nil {
@@ -250,18 +252,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			}
 			return web.Redirect(p.Login)
 		}
+		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path
+		if api && p.tenancy != nil {
+			var resp *web.Response
+			if r, resp = p.resolveTenancy(r); resp != nil {
+				return resp
+			}
+		}
 		if p.Roles != nil {
 			// The permissions are read once, so a role that was taken counts from the next request.
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
-			if as := p.previewAs(r); as != nil {
-				r = r.WithContext(context.WithValue(r, givenKey{}, as))
-			}
-		}
-		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path
-		if g, ok := r.Value(givenKey{}).(*granted); ok && g.as != nil && api && r.Method != "GET" && r.Method != "HEAD" {
-			return web.JSON(map[string]any{"message": say(r, "roles.previewOnly")}).WithStatus(403)
 		}
 		res := next(r)
 		set := func(key, value string) {
@@ -291,11 +293,12 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Get(p.Path+"/api/search", p.search)
 			route.Get(p.Path+"/api/badges", p.badges)
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
+			route.Post(p.Path+"/api/topbar/actions/{action}", p.topbarAct)
+			route.Post(p.Path+"/api/hooks/actions/{action}", p.hookAct)
 			if n := p.Notifications; n != nil {
 				route.Get(p.Path+"/api/notifications", n.index)
 				route.Post(p.Path+"/api/notifications/read", n.read)
 			}
-			p.rolesRoutes(route)
 			for _, s := range p.screens {
 				s.routes(route, p.Path)
 			}
@@ -403,7 +406,11 @@ func (p *Panel) define(r *web.Request) *web.Response {
 				urls[file] = asset(r, "larakit-"+m.ID, file)
 			}
 		}
-		plugins = append(plugins, map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)})
+		entry := map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)}
+		if len(m.Hooks) > 0 {
+			entry["hooks"] = append([]string{}, m.Hooks...)
+		}
+		plugins = append(plugins, entry)
 	}
 	var user any
 	if p.User != nil {
@@ -416,9 +423,19 @@ func (p *Panel) define(r *web.Request) *web.Response {
 		icons = map[string]string{}
 	}
 	locale, _, dir, messages := p.resolveLocale(r)
-	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
+	out := map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
 		"user": user, "userMenu": p.userMenu(r, messages["nav.logout"]), "links": defineLinks(r, p.Links),
-		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "roles": p.defineRoles(r), "preview": p.definePreview(r), "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
+		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources}
+	if actions := p.defineTopbarActions(r); len(actions) > 0 {
+		out["topbarActions"] = actions
+	}
+	if hooks := p.defineHooks(r); len(hooks) > 0 {
+		out["hooks"] = hooks
+	}
+	if meta := p.tenancyMeta(r); meta != nil {
+		out["tenancy"] = meta
+	}
+	return web.JSON(out)
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.

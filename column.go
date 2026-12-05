@@ -9,6 +9,41 @@ import (
 	"slices"
 )
 
+// Column is one table column.
+type Column struct {
+	Key       string         `json:"key"`
+	Label     string         `json:"label"`
+	Type      string         `json:"type"`
+	CanSort   bool           `json:"sortable"`
+	CanSearch bool           `json:"searchable"`
+	Settings  map[string]any `json:"props,omitempty"`
+	Look      Look           `json:"look,omitzero"`
+	Edit      *Editable      `json:"editable,omitempty"`
+	Summaries []Summary      `json:"summaries,omitempty"`
+	path      path
+	place     place
+	below     string
+	under     path
+}
+
+// Text shows a column, such as "title" or "user.name".
+func Text(key, label string) Column { return Column{Key: key, Label: label, Type: "text"} }
+
+// Badge shows a column as a badge.
+func Badge(key, label string) Column { return Column{Key: key, Label: label, Type: "badge"} }
+
+// Custom shows a column with a plugin's component. kind is "plugin/name".
+func Custom(kind, key, label string) Column { return Column{Key: key, Label: label, Type: kind} }
+
+// Props sets what the component gets besides the value.
+func (c Column) Props(props map[string]any) Column { c.Settings = props; return c }
+
+// Sortable lets users sort by the column.
+func (c Column) Sortable() Column { c.CanSort = true; return c }
+
+// Searchable includes the column in search.
+func (c Column) Searchable() Column { c.CanSearch = true; return c }
+
 // Look is how a column shows its value. The methods of [Column] set it.
 type Look struct {
 	Format      string            `json:"format,omitzero"`
@@ -30,11 +65,18 @@ type Look struct {
 	Placeholder string            `json:"placeholder,omitzero"`
 	Colors      map[string]string `json:"colors,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+	Icon        string            `json:"icon,omitzero"`
+	IconAfter   bool              `json:"iconAfter,omitzero"`
+	IconColors  map[string]string `json:"iconColors,omitempty"`
 }
 
 var (
-	tones    = []string{"gray", "primary", "info", "success", "warning", "danger"}
-	currency = regexp.MustCompile(`^[A-Z]{3}$`)
+	columnTypes    = []string{"text", "badge", "boolean", "image", "color"}
+	tones          = []string{"gray", "primary", "info", "success", "warning", "danger", "indigo", "purple", "rose", "orange", "teal", "cyan"}
+	buttonVariants = []string{"solid", "soft", "outline", "ghost", "link"}
+	toggleVariants = []string{"solid", "soft", "outline"}
+	buttonSizes    = []string{"xs", "sm", "md", "lg"}
+	currency       = regexp.MustCompile(`^[A-Z]{3}$`)
 )
 
 // Bool shows a column as a check or a cross.
@@ -126,6 +168,24 @@ func (c Column) Round() Column { c.Look.Round = true; return c }
 // Size is the height of a picture in pixels.
 func (c Column) Size(pixels int) Column { c.Look.Size = pixels; return c }
 
+// Icon shows an icon alongside the column value.
+func (c Column) Icon(name string) Column { c.Look.Icon = name; return c }
+
+// IconAfter places the column icon after the value instead of before it.
+func (c Column) IconAfter() Column { c.Look.IconAfter = true; return c }
+
+// IconColors sets the column icon's color for each value: gray, primary, info, success, warning, danger, etc.
+func (c Column) IconColors(colors map[string]string) Column {
+	c.Look.IconColors = maps.Clone(colors)
+	return c
+}
+
+// Summarize attaches aggregate summary calculations to the column.
+func (c Column) Summarize(s ...Summary) Column {
+	c.Summaries = append(slices.Clone(c.Summaries), s...)
+	return c
+}
+
 func (c *Column) prepare(t reflect.Type) (err error) {
 	if c.path, err = resolve(t, c.Key); err != nil {
 		return err
@@ -166,6 +226,17 @@ func (c *Column) prepare(t reflect.Type) (err error) {
 		if !slices.Contains(tones, color) {
 			errs = append(errs, bad(fmt.Sprintf("there is no color %q", color)))
 		}
+	}
+	for _, color := range l.IconColors {
+		if !slices.Contains(tones, color) {
+			errs = append(errs, bad(fmt.Sprintf("there is no color %q", color)))
+		}
+	}
+	if c.Edit != nil {
+		errs = append(errs, checkEditable(c))
+	}
+	if len(c.Summaries) > 0 {
+		errs = append(errs, checkSummaries(*c, c.path.leafType(t)))
 	}
 	return errors.Join(errs...)
 }

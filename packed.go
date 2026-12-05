@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"embed"
+	"fmt"
+	"hash/fnv"
 	"io/fs"
 	"net/http"
 	pathpkg "path"
@@ -111,6 +113,9 @@ func (z *zipped) Handle(r *web.Request, next web.Next) *web.Response {
 
 // file compresses a file again only when it changed, which files on disk may.
 func (z *zipped) file(name string) (zippedFile, bool) {
+	if !fs.ValidPath(name) {
+		return zippedFile{}, false
+	}
 	plain, err := fs.ReadFile(z.files, name)
 	if err != nil {
 		return zippedFile{}, false
@@ -120,13 +125,7 @@ func (z *zipped) file(name string) (zippedFile, bool) {
 	if file, ok := z.cache[name]; ok && bytes.Equal(file.plain, plain) {
 		return file, true
 	}
-	own := routing.New()
-	own.Assets(z.namespace, z.files)
-	hash, ok := own.AssetHash(z.namespace, name)
-	if !ok {
-		return zippedFile{}, false
-	}
-	file := zippedFile{plain: plain, hash: hash}
+	file := zippedFile{plain: plain, hash: assetHash(plain)}
 	var out bytes.Buffer
 	w, _ := gzip.NewWriterLevel(&out, gzip.BestCompression) // the level is valid
 	if _, err := w.Write(plain); err != nil || w.Close() != nil {
@@ -138,6 +137,12 @@ func (z *zipped) file(name string) (zippedFile, bool) {
 	}
 	z.cache[name] = file
 	return file, true
+}
+
+func assetHash(contents []byte) string {
+	h := fnv.New64a()
+	h.Write(contents)
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 // accepted is the encoding that an Accept-Encoding header prefers, and its file suffix.
