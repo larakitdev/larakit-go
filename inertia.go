@@ -3,8 +3,11 @@ package larakit
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"go.laravel.com/inertia"
@@ -91,13 +94,18 @@ func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *we
 		return res
 	}
 	props := inertia.Props{
-		// The panel and the screen change only with a deploy or a permission, so a partial reload of the
-		// table leaves them out.
-		"larakit": inertia.Func(func(context.Context) (any, error) { return p.definition(r), nil }),
-		"screen":  inertia.Func(func(context.Context) (any, error) { return s.define(r), nil }),
-		"path":    p.Path,
-		"table":   table,
-		"query":   listQuery(r),
+		"path":  p.Path,
+		"table": table,
+		"query": listQuery(r),
+	}
+	// The panel and the screen change only with a deploy, a permission or the language, so a partial reload of
+	// the table leaves them out, and a visit to another page sends them only to a browser that doesn't hold them.
+	wanted := asked(r)
+	if wanted("larakit") {
+		props["larakit"] = once("larakit", p.definition(r))
+	}
+	if wanted("screen") {
+		props["screen"] = once("screen", s.define(r))
 	}
 	// A nil map would be {}: the page reads null as "no modal".
 	props["modal"] = nil
@@ -105,6 +113,27 @@ func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *we
 		props["modal"] = modal
 	}
 	return inertia.Render(IndexPage, props)
+}
+
+// once is a prop the browser keeps across visits. Its key is a fingerprint of what it says, so a browser that holds
+// another visitor's menu, another language or an older deploy is sent it again, while one that holds this very
+// value gets only the key.
+func once(name string, value any) *inertia.Prop {
+	raw, _ := json.Marshal(value)
+	sum := sha256.Sum256(raw)
+	return inertia.Once(value).As(name + ":" + hex.EncodeToString(sum[:8]))
+}
+
+// asked reports whether the page is to carry a prop: a partial reload names the props it wants.
+func asked(r *web.Request) func(string) bool {
+	if r.Header.Get("X-Inertia-Partial-Component") != IndexPage {
+		return func(string) bool { return true }
+	}
+	only := strings.Split(r.Header.Get("X-Inertia-Partial-Data"), ",")
+	for i := range only {
+		only[i] = strings.TrimSpace(only[i])
+	}
+	return func(key string) bool { return slices.Contains(only, key) }
 }
 
 // saved turns the answer of a store or an update into an Inertia one: back to the list with a message when it

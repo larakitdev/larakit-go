@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 
 	larakit "github.com/larakitdev/larakit-go"
@@ -49,6 +51,39 @@ func TestScreenListIsAnInertiaPage(t *testing.T) {
 	// A filter that the screen doesn't have is a field error, as on the JSON endpoint.
 	c.From("/admin/posts").Get("/admin/posts?filter.nope=1").AssertRedirectBackWithErrors("filter.nope")
 	c.Get("/admin/posts?filter.status=draft").AssertOK().AssertProp("query.filters.status", "draft")
+}
+
+// The panel and the screen go to a browser once: a later visit that says it holds them gets only their keys, and
+// the browser keeps its own. A key is a fingerprint of the value, so a browser that holds another one is sent it.
+func TestPanelAndScreenAreSentOnce(t *testing.T) {
+	c := inertiaClient(t)
+	first := c.Get("/admin/posts").AssertOK().JSON[map[string]any]()
+	keys := onceKeys(first)
+	if len(keys) != 2 || !strings.HasPrefix(keys[0], "larakit:") || !strings.HasPrefix(keys[1], "screen:") {
+		t.Fatalf("the once props are %v, want a larakit and a screen key", keys)
+	}
+	// The same visitor gets the same keys, so the browser's copy holds.
+	if again := onceKeys(c.Get("/admin/posts/2/edit").AssertOK().JSON[map[string]any]()); !slices.Equal(again, keys) {
+		t.Fatalf("the keys changed from %v to %v", keys, again)
+	}
+	held := c.WithHeader("X-Inertia-Except-Once-Props", strings.Join(keys, ","))
+	res := held.Get("/admin/posts?page=2").AssertOK().AssertPropMissing("larakit").AssertPropMissing("screen").AssertProp("table.page", float64(2))
+	if got := onceKeys(res.JSON[map[string]any]()); !slices.Equal(got, keys) {
+		t.Errorf("the page names %v, want %v, so the browser keeps its copies", got, keys)
+	}
+	// A browser that holds another panel, such as another visitor's, is sent this one.
+	c.WithHeader("X-Inertia-Except-Once-Props", "larakit:0000000000000000,"+keys[1]).Get("/admin/posts").
+		AssertProp("larakit.name", "Larakit").AssertPropMissing("screen")
+}
+
+func onceKeys(page map[string]any) []string {
+	once, _ := page["onceProps"].(map[string]any)
+	keys := make([]string, 0, len(once))
+	for key := range once {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // The form opens as a modal at its own address, for a new record and for one that exists.
