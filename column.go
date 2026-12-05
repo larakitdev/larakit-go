@@ -17,6 +17,8 @@ type Column struct {
 	CanSort   bool           `json:"sortable"`
 	CanSearch bool           `json:"searchable"`
 	Settings  map[string]any `json:"props,omitempty"`
+	Comp      string         `json:"component,omitempty"`
+	PartName  string         `json:"partKey,omitempty"`
 	Look      Look           `json:"look,omitzero"`
 	Edit      *Editable      `json:"editable,omitempty"`
 	Summaries []Summary      `json:"summaries,omitempty"`
@@ -35,8 +37,16 @@ func Badge(key, label string) Column { return Column{Key: key, Label: label, Typ
 // Custom shows a column with a plugin's component. kind is "plugin/name".
 func Custom(kind, key, label string) Column { return Column{Key: key, Label: label, Type: kind} }
 
-// Props sets what the component gets besides the value.
-func (c Column) Props(props map[string]any) Column { c.Settings = props; return c }
+// Component draws the column's cells with the application's own React component instead of Larakit's:
+// Component("OrderStatus") is resources/js/larakit/components/OrderStatus.tsx. The component gets the value, the
+// row, [Column.Props] as data, and Larakit's drawing as Default. larakit:doctor checks that the file is there.
+func (c Column) Component(name string) Column { c.Comp = name; return c }
+
+// Props is data for the column's component, which gets it as data.
+func (c Column) Props(props map[string]any) Column { c.Settings = maps.Clone(props); return c }
+
+// PartKey is the column's data-key in the page, for CSS and tests. Without one it is the column's key.
+func (c Column) PartKey(key string) Column { c.PartName = key; return c }
 
 // Sortable lets users sort by the column.
 func (c Column) Sortable() Column { c.CanSort = true; return c }

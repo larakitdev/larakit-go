@@ -6,9 +6,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -236,9 +238,6 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	return out
 }
 
-// componentsDir is where the application keeps the React components that Component names.
-const componentsDir = "resources/js/larakit/components"
-
 // componentFiles is whether every component that a screen names is a file of the application.
 func componentFiles(p *Panel, dir string) []finding {
 	var names []string
@@ -246,6 +245,9 @@ func componentFiles(p *Panel, dir string) []finding {
 		if s, ok := s.(interface{ components() []string }); ok {
 			names = append(names, s.components()...)
 		}
+	}
+	for _, part := range slices.Sorted(maps.Keys(p.Parts)) {
+		names = append(names, p.Parts[part])
 	}
 	if len(names) == 0 {
 		return nil

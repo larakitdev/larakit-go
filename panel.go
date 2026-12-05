@@ -66,7 +66,12 @@ type Panel struct {
 	Auth *AuthPages
 	// CSP replaces the Content-Security-Policy of the panel's page, which is [DefaultCSP].
 	// "-" sends none. Widen it, such as for images of another site, rather than drop it.
-	CSP     string
+	CSP string
+	// Parts draws parts of the layout with the application's own React components, such as
+	// {"brand": "PanelBrand"} for resources/js/larakit/components/PanelBrand.tsx. The parts are [LayoutParts].
+	// The component gets what Larakit's own drawing gets, with that drawing as Default. larakit:doctor checks
+	// that the files are there.
+	Parts   map[string]string
 	Screens []Screen
 	// Dashboard is the first page. Without widgets, the first screen is.
 	Dashboard []*Widget
@@ -156,6 +161,9 @@ func (p *Panel) Check() error {
 	}
 	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
 		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
+	}
+	if err := checkParts(p.Parts); err != nil {
+		return err
 	}
 	types, presets, err := p.plugins()
 	if err != nil {
@@ -465,7 +473,7 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 	locale, _, dir, messages := p.resolveLocale(r)
 	out := map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
 		"user": user, "userMenu": p.userMenu(r, messages["nav.logout"]), "links": defineLinks(r, p.Links),
-		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources}
+		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "parts": p.layoutParts(), "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources}
 	if actions := p.defineTopbarActions(r); len(actions) > 0 {
 		out["topbarActions"] = actions
 	}
@@ -513,4 +521,12 @@ func (p *Panel) loginPath() string {
 		return p.Auth.login
 	}
 	return p.Login
+}
+
+// layoutParts is Parts for the page: an empty object rather than null without any.
+func (p *Panel) layoutParts() map[string]string {
+	if p.Parts == nil {
+		return map[string]string{}
+	}
+	return p.Parts
 }

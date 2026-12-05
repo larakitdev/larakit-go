@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
-	"unicode"
 )
 
 // Condition is evaluated in the browser. Without values it asks whether the field has any.
@@ -36,8 +34,9 @@ type Group struct {
 	IsCompact   bool           `json:"compact,omitzero"`
 	CanSkip     bool           `json:"skippable,omitzero"`
 	Visible     []Condition    `json:"visibleWhen,omitempty"`
-	Custom      string         `json:"component,omitempty"`
+	Comp        string         `json:"component,omitempty"`
 	Data        map[string]any `json:"props,omitempty"`
+	PartName    string         `json:"partKey,omitempty"`
 	Items       []any          `json:"items"`
 	items       []Item
 }
@@ -108,14 +107,17 @@ func (g Group) Badge(text string) Group { g.BadgeText = text; return g }
 // BadgeColor sets the tone of the badge.
 func (g Group) BadgeColor(tone string) Group { g.BadgeTone = tone; return g }
 
-// Component draws the section with the application's own React component instead of Larakit's:
-// Component("OrderSection") is resources/js/larakit/components/OrderSection.tsx. The component gets the
-// section's heading, its fields as children and [Group.Props] as data. larakit:doctor checks that the file is
-// there.
-func (g Group) Component(name string) Group { g.Custom = name; return g }
+// Component draws the group with the application's own React component instead of Larakit's:
+// Component("OrderSection") is resources/js/larakit/components/OrderSection.tsx. The component gets the heading,
+// the group's fields as children, [Group.Props] as data, and Larakit's drawing as Default. larakit:doctor checks
+// that the file is there.
+func (g Group) Component(name string) Group { g.Comp = name; return g }
 
-// Props is data for the section's [Group.Component], which gets it as data.
+// Props is data for the group's [Group.Component], which gets it as data.
 func (g Group) Props(data map[string]any) Group { g.Data = maps.Clone(data); return g }
+
+// PartKey is the group's data-key in the page, for CSS and tests, such as "orders.header".
+func (g Group) PartKey(key string) Group { g.PartName = key; return g }
 
 // Skippable lets users jump to any step of a [Wizard].
 func (g Group) Skippable() Group { g.CanSkip = true; return g }
@@ -153,32 +155,13 @@ func (g Group) HiddenWhen(field string, values ...string) Group {
 	return g
 }
 
-// componentName is whether name names a file under resources/js/larakit/components, such as OrderSection or
-// orders/Header.
-func componentName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for part := range strings.SplitSeq(name, "/") {
-		if part == "" || !unicode.IsLetter(rune(part[0])) || part[0] > unicode.MaxASCII {
-			return false
-		}
-		for _, c := range part {
-			if c > unicode.MaxASCII || !(unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // components gives the application's components that the groups name with Component.
 func components(items []Item) []string {
 	var out []string
 	for _, it := range items {
 		if g, ok := it.(Group); ok {
-			if g.Custom != "" {
-				out = append(out, g.Custom)
+			if g.Comp != "" {
+				out = append(out, g.Comp)
 			}
 			out = append(out, components(g.items)...)
 		}
@@ -227,15 +210,7 @@ func checkGroupLook(it Group, keys map[string]bool) error {
 	if it.Text != "" && it.Type != "section" && it.Type != "callout" && it.Type != "step" {
 		errs = append(errs, fmt.Errorf("larakit: %s: only a section, callout or step can have a description", name))
 	}
-	if (it.Custom != "" || it.Data != nil) && it.Type != "section" {
-		errs = append(errs, fmt.Errorf("larakit: %s: only a section has a component or props", name))
-	}
-	if it.Custom != "" && !componentName(it.Custom) {
-		errs = append(errs, fmt.Errorf("larakit: %s: the component %q is not a path under resources/js/larakit/components, such as OrderSection or orders/Header", name, it.Custom))
-	}
-	if it.Data != nil && it.Custom == "" {
-		errs = append(errs, fmt.Errorf("larakit: %s: props go to a component, which the section doesn't have", name))
-	}
+	errs = append(errs, checkCustom(name, it.Comp, it.PartName))
 	if it.CanSkip && it.Type != "wizard" {
 		errs = append(errs, fmt.Errorf("larakit: %s: only a wizard can be skippable", name))
 	}
@@ -322,7 +297,27 @@ func (s *Resource[T]) checkForm() error {
 	return errors.Join(append(errs, checkLayout(s.items, keys, ""))...)
 }
 
-func (s *Resource[T]) components() []string { return components(s.items) }
+func (s *Resource[T]) components() []string {
+	out := components(s.items)
+	for _, c := range s.columns {
+		out = append(out, c.Comp)
+	}
+	for _, f := range s.fields {
+		out = append(out, f.Comp)
+	}
+	for _, a := range s.actions {
+		out = append(out, a.Comp)
+	}
+	for _, a := range s.headers {
+		out = append(out, a.Comp)
+	}
+	for _, a := range s.bulkActions {
+		out = append(out, a.Comp)
+	}
+	out = slices.DeleteFunc(out, func(name string) bool { return name == "" })
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
 func (s *Resource[T]) formLayout() map[string]any {
 	_, places := layout(s.items)
