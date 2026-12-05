@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"net/mail"
+	"os"
+	"path/filepath"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -173,6 +175,8 @@ func doctor(ctx context.Context, p *Panel) []finding {
 		warn("The panel's page sends no Content-Security-Policy.")
 	}
 
+	out = append(out, componentFiles(p, componentsDir)...)
+
 	conn := db.From(ctx)
 	reachable := conn != nil
 	if reachable {
@@ -228,6 +232,43 @@ func doctor(ctx context.Context, p *Panel) []finding {
 		warn("MAIL_MAILER is empty, so password reset emails go nowhere.")
 	case production && (mailer == "log" || mailer == "array"):
 		warn("MAIL_MAILER is %s in production, so password reset emails don't reach anyone.", mailer)
+	}
+	return out
+}
+
+// componentsDir is where the application keeps the React components that Component names.
+const componentsDir = "resources/js/larakit/components"
+
+// componentFiles is whether every component that a screen names is a file of the application.
+func componentFiles(p *Panel, dir string) []finding {
+	var names []string
+	for _, s := range p.screens {
+		if s, ok := s.(interface{ components() []string }); ok {
+			names = append(names, s.components()...)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	var out []finding
+	for _, name := range names {
+		found := false
+		for _, ext := range []string{".tsx", ".jsx", ".ts", ".js"} {
+			if info, err := os.Stat(filepath.Join(dir, name+ext)); err == nil && !info.IsDir() {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, finding{2, fmt.Sprintf("%s/%s.tsx is missing, which a screen names with Component.", dir, name)})
+		}
+	}
+	if out == nil {
+		said := fmt.Sprintf("The %d components that the screens name are in", len(names))
+		if len(names) == 1 {
+			said = "The component that a screen names is in"
+		}
+		out = append(out, finding{0, fmt.Sprintf("%s %s.", said, dir)})
 	}
 	return out
 }
