@@ -52,4 +52,7 @@ func (p *Panel) bindGate() {
 		n.gate = g
 		p.permissions = append(p.permissions, Permission{Name: "notifications", Label: "Notifications", Group: "Topbar"})
 	}
+	if p.Roles != nil && p.Roles.Screen {
+		p.permissions = append(p.permissions, Permission{Name: rolesPermission, Label: "Manage roles", Group: "Roles"})
+	}
 }

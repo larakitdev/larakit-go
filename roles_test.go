@@ -2,6 +2,7 @@ package larakit_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/schema"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 )
 
 // withRoles turns roles on. The visitor is the X-User header, and X-Super makes them a super admin.
@@ -123,4 +125,58 @@ func TestUnreadableRolesGiveNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.WithHeader("X-User", "7").GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
+}
+
+// TestEveryRoleAddressAsksPermission fails when an address of the role screen opens without the
+// "roles" permission.
+func TestEveryRoleAddressAsksPermission(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
+			User:   func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
+			Screen: true,
+			People: larakit.People{Detail: "name"},
+		}
+	})
+	ctx := c.Context()
+	if err := larakit.SaveRole(ctx, larakit.Role{Name: "editor", Label: "Editor", Permissions: []string{"posts.view"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := larakit.GiveRole(ctx, "7", "editor"); err != nil {
+		t.Fatal(err)
+	}
+	var routes []struct {
+		Methods []string
+		URI     string
+	}
+	out := c.Command("route:list --json --path=/admin/api/roles").AssertSuccessful()
+	if err := json.Unmarshal([]byte(out.Stdout), &routes); err != nil {
+		t.Fatal(err, out.Stdout)
+	}
+	editor, checked := c.WithHeader("X-User", "7"), 0
+	for _, r := range routes {
+		path := strings.NewReplacer("{role}", "editor", "{user}", "3").Replace(r.URI)
+		for _, m := range r.Methods {
+			var res *webtest.Response
+			switch m {
+			case "GET":
+				res = editor.GetJSON(path)
+			case "POST":
+				res = editor.PostJSON(path, map[string]any{"name": "x", "label": "X", "user": "3"})
+			case "PUT":
+				res = editor.PutJSON(path, map[string]any{"label": "X"})
+			case "DELETE":
+				res = editor.DeleteJSON(path)
+			default:
+				continue
+			}
+			checked++
+			if res.Status != http.StatusForbidden {
+				t.Errorf("%s %s answered %d without the roles permission", m, path, res.Status)
+			}
+		}
+	}
+	if checked < 8 {
+		t.Fatalf("only %d addresses were checked", checked)
+	}
+	editor.GetJSON("/admin/api/panel").AssertOK().AssertJSONPath("roles", nil)
 }

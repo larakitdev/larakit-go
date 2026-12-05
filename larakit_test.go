@@ -68,7 +68,25 @@ func dig(v any, path string) any {
 }
 
 func TestConformance(t *testing.T) {
-	raw, err := protocolFile(t, "../protocol/conformance/cases.json")
+	runCases(t, "../protocol/conformance/cases.json", client(t, nil))
+}
+
+// TestRoleConformance runs the cases of the role screen. The visitor is the X-User header, and
+// X-Super makes them a super admin.
+func TestRoleConformance(t *testing.T) {
+	runCases(t, "../protocol/conformance/roles.json", client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
+			User:   func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
+			Super:  func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },
+			Screen: true,
+			// The users of the test app have no email.
+			People: larakit.People{Detail: "name"},
+		}
+	}))
+}
+
+func runCases(t *testing.T, file string, base *laraveltest.Client) {
+	raw, err := protocolFile(t, file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +100,6 @@ func TestConformance(t *testing.T) {
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
 	}
-	base := client(t, nil)
 	// A saved value goes into paths and headers as text, and replaces a whole "$name" in a
 	// body or an expectation, keeping its type.
 	saved := map[string]any{}
@@ -128,6 +145,8 @@ func TestConformance(t *testing.T) {
 			res = c.PostJSON(path, value(tc.Body))
 		case "PUT":
 			res = c.PutJSON(path, value(tc.Body))
+		case "DELETE":
+			res = c.DeleteJSON(path)
 		}
 		if res.Status != tc.Status {
 			t.Errorf("%s: status %d, want %d", tc.Name, res.Status, tc.Status)

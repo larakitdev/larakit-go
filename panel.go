@@ -137,6 +137,12 @@ func (p *Panel) Check() error {
 	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
 		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
 	}
+	if p.Roles != nil && p.Roles.Screen {
+		var err error
+		if p.Roles.people, err = p.Roles.People.prepared(); err != nil {
+			return err
+		}
+	}
 	types, presets, err := p.plugins()
 	if err != nil {
 		return err
@@ -161,6 +167,9 @@ func (p *Panel) Check() error {
 		return err
 	}
 	seen := map[string]bool{"panel": true, "dashboard": true, "plugins": true, "notifications": true}
+	if p.Roles != nil && p.Roles.Screen {
+		seen["roles"] = true
+	}
 	for _, s := range p.screens {
 		if !validName.MatchString(s.key()) || seen[s.key()] {
 			return fmt.Errorf("larakit: resource name %q is invalid, reserved or used twice", s.key())
@@ -275,6 +284,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				route.Get(p.Path+"/api/notifications", n.index)
 				route.Post(p.Path+"/api/notifications/read", n.read)
 			}
+			p.rolesRoutes(route)
 			for _, s := range p.screens {
 				s.routes(route, p.Path)
 			}
@@ -397,7 +407,7 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	locale, _, dir, messages := p.resolveLocale(r)
 	return web.JSON(map[string]any{"logo": p.Logo, "logoDark": p.LogoDark, "icons": icons, "locale": locale, "dir": dir, "messages": messages,
 		"user": user, "userMenu": p.userMenu(r, messages["nav.logout"]), "links": defineLinks(r, p.Links),
-		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
+		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "roles": p.defineRoles(r), "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources})
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.

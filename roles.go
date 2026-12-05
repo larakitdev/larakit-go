@@ -20,6 +20,12 @@ type Roles struct {
 	Super func(ctx context.Context) bool
 	// SuperAdmins may do everything too, by the id that User gives.
 	SuperAdmins []string
+	// Screen puts a Roles screen in the menu, where roles are made and given to people.
+	// It needs the "roles" permission; super admins always have it.
+	Screen bool
+	// People says where the role screen finds people. The default is the users table.
+	People People
+	people People
 }
 
 // Role is a named set of permissions.
