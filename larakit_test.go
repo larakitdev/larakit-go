@@ -27,12 +27,13 @@ func client(t testing.TB, change func(o *laravel.Options)) *laraveltest.Client {
 	t.Helper()
 	o := app.Options()
 	workers(&o)
+	orderMigrations(&o)
 	if change != nil {
 		change(&o)
 	}
 	if p := o.Packages[0].(*larakit.Panel); p.Roles == nil {
 		// With roles on, the panel brings this migration itself.
-		o.Migrations = append(o.Migrations, larakit.RolesMigration)
+		o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	}
 	return laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase)
 }

@@ -500,7 +500,6 @@ func TestRelationManagerFullCRUDAndIsolation(t *testing.T) {
 		Exportable()
 
 	c := client(t, func(o *laravel.Options) {
-		orderMigrations(o)
 		p := o.Packages[0].(*larakit.Panel)
 		p.Can = func(_ context.Context, permission string) bool {
 			if !denyPerms {
@@ -739,7 +738,6 @@ func TestRelationManagerScopeAndPrepareSetParent(t *testing.T) {
 		)
 
 	c := client(t, func(o *laravel.Options) {
-		orderMigrations(o)
 		p := o.Packages[0].(*larakit.Panel)
 		ordersRes := larakit.For[Order]("orders", "Orders").
 			Columns(larakit.Text("number", "Number")).
