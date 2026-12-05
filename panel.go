@@ -334,6 +334,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			for _, s := range p.screens {
 				s.routes(route, p.Path)
 			}
+			p.inertiaRoutes(route)
 			for _, page := range p.Pages {
 				page.routes(route, p.Path)
 			}
@@ -405,7 +406,10 @@ func (p *Panel) shell(r *web.Request) *web.Response {
 		p.Path, p.layout.LoadingDelay, html.EscapeString(asset(r, "larakit", "app.js")))).WithHeader("Cache-Control", "no-cache")
 }
 
-func (p *Panel) define(r *web.Request) *web.Response {
+func (p *Panel) define(r *web.Request) *web.Response { return web.JSON(p.definition(r)) }
+
+// definition is what the panel tells the browser about itself: its menu, theme, user and screens.
+func (p *Panel) definition(r *web.Request) map[string]any {
 	resources := make([]map[string]any, 0, len(p.screens))
 	for _, s := range p.screens {
 		if s.visible(r) {
@@ -477,7 +481,7 @@ func (p *Panel) define(r *web.Request) *web.Response {
 	if p.Auth != nil && !p.Auth.noProfile {
 		out["profile"] = true
 	}
-	return web.JSON(out)
+	return out
 }
 
 // userMenu is the lines of the user menu, with "Log out" last.
