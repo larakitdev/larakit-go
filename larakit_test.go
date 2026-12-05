@@ -298,6 +298,13 @@ func TestGlobalSearch(t *testing.T) {
 			t.Errorf("%s = %v, want %v", path, got, want)
 		}
 	}
+	c.PostJSON("/admin/api/posts", map[string]any{"title": "üç", "status": "draft", "note": ""}).AssertStatus(http.StatusCreated)
+	for _, query := range []string{"uc", "UC", "%C3%9C%C3%87"} {
+		body := c.GetJSON("/admin/api/search?q=" + query).AssertOK().JSON[any]()
+		if got := dig(body, "groups.0.results.0.title"); got != "üç" {
+			t.Errorf("search %s found %v, want üç", query, got)
+		}
+	}
 	// A record the visitor may not see is not found either.
 	hidden := client(t, func(o *laravel.Options) {
 		p := o.Packages[0].(*larakit.Panel)
