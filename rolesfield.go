@@ -98,6 +98,39 @@ func roleChoices(ctx context.Context) []Choice {
 	return out
 }
 
+// roleGrants say what each role gives (grants), every permission of the panel with its label and group
+// (permissions), and the super admins by id (supers). The field shows with them what someone can do and
+// which role gives it.
+func roleGrants(ctx context.Context) map[string]any {
+	p := panelOf(ctx)
+	if p == nil {
+		return nil
+	}
+	rows, perms, _, err := loadRoleRows(ctx, TenantID(ctx))
+	if err != nil {
+		return nil
+	}
+	grants := make(map[string][]string, len(rows))
+	for _, row := range rows {
+		mine := []string{}
+		for _, name := range perms[row.ID] {
+			if p.known(name) {
+				mine = append(mine, name)
+			}
+		}
+		grants[row.Name] = mine
+	}
+	permissions := make([]Permission, 0, len(p.permissions))
+	for _, perm := range p.permissions {
+		permissions = append(permissions, Permission{Name: perm.Name, Label: word(ctx, perm.Label), Group: word(ctx, perm.Group)})
+	}
+	supers := []string{}
+	if p.Roles != nil {
+		supers = append(supers, p.Roles.SuperAdmins...)
+	}
+	return map[string]any{"grants": grants, "permissions": permissions, "supers": supers}
+}
+
 // saveRoles gives the person with this id the roles that were sent, as far as the visitor may.
 // A form that sent no roles leaves them as they are.
 func (s *Resource[T]) saveRoles(ctx context.Context, r *web.Request, user string) error {

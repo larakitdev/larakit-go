@@ -264,6 +264,13 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
+			if api && r.Header.Get(previewHeader) != "" {
+				as, resp := p.preview(r, given)
+				if resp != nil {
+					return resp
+				}
+				r = r.WithContext(context.WithValue(r, givenKey{}, as))
+			}
 		}
 		res := next(r)
 		set := func(key, value string) {
@@ -428,6 +435,9 @@ func (p *Panel) define(r *web.Request) *web.Response {
 		"notifications": p.Notifications.define(r), "protocol": 1, "name": p.Name, "theme": p.theme, "layout": p.layout, "dates": p.Dates, "dashboard": dashboard, "pages": pages, "plugins": plugins, "resources": resources}
 	if actions := p.defineTopbarActions(r); len(actions) > 0 {
 		out["topbarActions"] = actions
+	}
+	if g, ok := r.Value(givenKey{}).(*granted); ok && g.preview != nil {
+		out["preview"] = g.preview
 	}
 	if hooks := p.defineHooks(r); len(hooks) > 0 {
 		out["hooks"] = hooks

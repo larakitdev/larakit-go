@@ -48,6 +48,7 @@ type FieldLook struct {
 	Inline             bool              `json:"inline,omitzero"`
 	Grouped            bool              `json:"grouped,omitzero"`
 	SelectAll          bool              `json:"selectAll,omitzero"`
+	ConfirmChanges     bool              `json:"confirmChanges,omitzero"`
 	Columns            int               `json:"columns,omitzero"`
 	Colors             map[string]string `json:"colors,omitempty"`
 	Color              string            `json:"color,omitzero"`
@@ -367,6 +368,10 @@ func (f Field) Grouped() Field { f.Look.Grouped = true; return f }
 
 // SelectAll adds buttons to a checkbox list that choose all or none.
 func (f Field) SelectAll() Field { f.Look.SelectAll = true; return f }
+
+// ConfirmChanges asks before an edit form saves a change to a checkbox list: it lists the options that
+// were added and taken away, by group.
+func (f Field) ConfirmChanges() Field { f.Look.ConfirmChanges = true; return f }
 
 // Columns spreads options over columns.
 func (f Field) Columns(n int) Field { f.Look.Columns = n; return f }

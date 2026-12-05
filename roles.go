@@ -80,6 +80,8 @@ type granted struct {
 	names map[string]bool
 	panel *Panel
 	id    string // the visitor's id, read once
+	// preview is the role the panel is seen as, if any: then names are that role's.
+	preview *previewed
 }
 
 type givenKey struct{}

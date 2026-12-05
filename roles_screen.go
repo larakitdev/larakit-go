@@ -140,13 +140,13 @@ func (s *rolesScreen) fields(ctx context.Context) []Field {
 			Value:       perm.Name,
 			Label:       word(ctx, perm.Label),
 			Group:       word(ctx, perm.Group),
-			Description: word(ctx, perm.Group) + " (" + perm.Name + ")",
+			Description: perm.Name,
 		})
 	}
 	return []Field{
 		TextInput("name", say(ctx, "roles.key")).Required().DisabledOn(Edit),
 		TextInput("label", say(ctx, "roles.name")).Required(),
-		CheckboxList("permissions", say(ctx, "roles.permissions")).Choices(choices...).Searchable().SelectAll().Columns(2),
+		CheckboxList("permissions", say(ctx, "roles.permissions")).Choices(choices...).Searchable().SelectAll().ConfirmChanges().Columns(2),
 	}
 }
 
@@ -206,7 +206,7 @@ func (s *rolesScreen) routes(route *routing.Router, prefix string) {
 
 // rowCan says what the visitor may do with a role. A role that allows something the visitor may
 // not do is only seen, so nobody gives more than they have.
-func (s *rolesScreen) rowCan(ctx context.Context, perms []string) map[string]any {
+func (s *rolesScreen) rowCan(ctx context.Context, name string, perms []string) map[string]any {
 	actions := []string{}
 	bulk := []string{}
 	yours := s.panel.holdsAll(ctx, perms)
@@ -214,7 +214,12 @@ func (s *rolesScreen) rowCan(ctx context.Context, perms []string) map[string]any
 		actions = append(actions, "delete")
 		bulk = append(bulk, "delete")
 	}
-	return map[string]any{"update": yours && s.canUpdate(ctx), "actions": actions, "bulk": bulk}
+	out := map[string]any{"update": yours && s.canUpdate(ctx), "actions": actions, "bulk": bulk}
+	// The panel can be seen as a role the visitor fully has, but not from inside a preview.
+	if g, ok := ctx.Value(givenKey{}).(*granted); yours && ok && g.preview == nil {
+		out["preview"] = name
+	}
+	return out
 }
 
 func (s *rolesScreen) rowCells(r roleRow, permCount, userCount int) map[string]any {
@@ -281,7 +286,7 @@ func (s *rolesScreen) index(r *web.Request) *web.Response {
 		out = append(out, map[string]any{
 			"id":    strconv.FormatInt(row.ID, 10),
 			"cells": s.rowCells(row, len(perms[row.ID]), users[row.ID]),
-			"can":   s.rowCan(r, perms[row.ID]),
+			"can":   s.rowCan(r, row.Name, perms[row.ID]),
 		})
 	}
 	return web.JSON(map[string]any{
@@ -349,7 +354,9 @@ func (s *rolesScreen) show(r *web.Request) *web.Response {
 		"version": version,
 		"values":  values,
 		"cells":   s.rowCells(row, len(perms), usersCount),
-		"can":     s.rowCan(r, perms),
+		"can":     s.rowCan(r, row.Name, perms),
+		// How many people a change to the role reaches, said before it is saved.
+		"affects": usersCount,
 	})
 }
 

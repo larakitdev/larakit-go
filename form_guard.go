@@ -39,7 +39,7 @@ func (s *Resource[T]) formFields(ctx context.Context) []Field {
 		}
 		f.HiddenIn, f.DisabledIn = see, change
 		if f.forRoles {
-			f.Options = roleChoices(ctx)
+			f.Options, f.Settings = roleChoices(ctx), roleGrants(ctx)
 		}
 		if !f.Choosing.New.allowed(ctx) {
 			f.Choosing.New = nil
