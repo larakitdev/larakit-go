@@ -29,10 +29,12 @@ type PageForm struct {
 //		larakit.TextInput("name", "Shop name"),
 //		larakit.Toggle("open", "Open"))
 func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(ctx context.Context, in In) (string, error), items ...Item) *PageForm {
+	fields, _ := layout(items)
 	return &PageForm{
 		items: append([]Item{}, items...),
 		load:  func(ctx context.Context) (any, error) { return load(ctx) },
 		save: func(r *web.Request) (string, error) {
+			cleanRichInput(r, fields)
 			in, err := r.Validate[In]()
 			if err != nil {
 				return "", err

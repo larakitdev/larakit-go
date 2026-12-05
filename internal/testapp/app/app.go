@@ -329,8 +329,9 @@ func history() *larakit.Page {
 
 // SettingsInput is the form of the settings page.
 type SettingsInput struct {
-	Name string `json:"name"`
-	Open bool   `json:"open"`
+	Name  string `json:"name"`
+	Open  bool   `json:"open"`
+	About string `json:"about"`
 }
 
 func (f *SettingsInput) Rules() validation.Rules {
@@ -360,6 +361,7 @@ func settings() *larakit.Page {
 		Form(larakit.NewPageForm(load, save,
 			larakit.TextInput("name", "Blog name").Required(),
 			larakit.Toggle("open", "Open"),
+			larakit.RichEditor("about", "About"),
 		))
 }
 

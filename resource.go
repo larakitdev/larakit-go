@@ -278,7 +278,9 @@ func (s *Resource[T]) start(ctx context.Context) *model.Builder[T] {
 func (s *Resource[T]) Form[In any](fill func(in In, m *T), items ...Item) *Resource[T] {
 	s.items = items
 	s.fields, _ = layout(items)
+	fields := s.fields
 	s.read = func(r *web.Request) (func(m *T), error) {
+		cleanRichInput(r, fields)
 		in, err := r.Validate[In]()
 		return func(m *T) { fill(in, m) }, err
 	}

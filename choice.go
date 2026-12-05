@@ -241,6 +241,7 @@ func (f Field) Creating[In any](save func(ctx context.Context, in In) (Choice, e
 	n := f.Choosing.New.copy()
 	n.Fields = fields
 	n.save = func(r *web.Request) (Choice, error) {
+		cleanRichInput(r, fields)
 		in, err := r.Validate[In]()
 		if err != nil {
 			return Choice{}, err
