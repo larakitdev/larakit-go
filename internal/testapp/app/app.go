@@ -359,8 +359,10 @@ func settings() *larakit.Page {
 	}
 	return larakit.NewPage("settings", "Settings").Icon("gear").
 		Form(larakit.NewPageForm(load, save,
-			larakit.TextInput("name", "Blog name").Required(),
-			larakit.Toggle("open", "Open"),
+			larakit.Section("General",
+				larakit.TextInput("name", "Blog name").Required(),
+				larakit.Toggle("open", "Open"),
+			).Columns(2),
 			larakit.RichEditor("about", "About"),
 		))
 }
@@ -569,6 +571,9 @@ func Options() laravel.Options {
 			Dashboard: dashboard(),
 			Pages:     []*larakit.Page{reports(), settings()},
 			Dates:     7,
+			// Tests pick the language with a header; a real app reads the user or session.
+			LocaleOf:     func(r *web.Request) string { return r.Header.Get("X-Lang") },
+			Translations: map[string]map[string]string{"tr": {"form.save": "Kaydet!"}},
 			User: func(*web.Request) *larakit.Visitor {
 				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}
 			},
