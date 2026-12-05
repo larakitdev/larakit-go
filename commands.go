@@ -1,0 +1,241 @@
+package larakit
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/mail"
+	"strings"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/console"
+	"go.laravel.com/db"
+)
+
+func (p *Panel) registerCommands(app *laravel.Registrar) {
+	app.Commands(&userCommand{panel: p}, &doctorCommand{panel: p})
+}
+
+// userCommand is larakit:user, which adds someone who signs in to a panel with [Auth].
+type userCommand struct {
+	panel                 *Panel
+	name, email, password string
+}
+
+func (*userCommand) Name() string { return "larakit:user" }
+func (*userCommand) Description() string {
+	return "Add someone who signs in to the panel with an email and a password"
+}
+
+func (u *userCommand) Flags(flags *flag.FlagSet) {
+	flags.StringVar(&u.name, "name", "", "The user's `name`; asked when left out")
+	flags.StringVar(&u.email, "email", "", "The user's `email`; asked when left out")
+	flags.StringVar(&u.password, "password", "", "The user's `password`; asked, hidden, when left out")
+}
+
+func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
+	p, a := u.panel, u.panel.Auth
+	if a == nil {
+		return errors.New("the panel has no sign-in page of its own: give it Auth, such as larakit.Auth[models.User]()")
+	}
+	ask := func(value, question string, secret bool, check func(string) error) (string, error) {
+		if value != "" {
+			return value, check(value)
+		}
+		var err error
+		if secret {
+			value, err = c.Secret(ctx, question, console.Validate(check))
+		} else {
+			value, err = c.Ask(ctx, question, console.Validate(check))
+		}
+		if err != nil {
+			return "", err
+		}
+		return value, check(value)
+	}
+	name, err := ask(strings.TrimSpace(u.name), "Name", false, func(v string) error {
+		if strings.TrimSpace(v) == "" {
+			return errors.New("enter a name")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	email, err := ask(strings.TrimSpace(u.email), "Email", false, func(v string) error {
+		v = strings.TrimSpace(v)
+		if at, err := mail.ParseAddress(v); err != nil || at.Address != v {
+			return errors.New("enter an email address, such as name@example.com")
+		}
+		if taken, err := a.taken(ctx, v); err != nil {
+			return err
+		} else if taken {
+			return fmt.Errorf("another account uses %s", v)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	password, err := ask(u.password, "Password", true, func(v string) error {
+		if len([]rune(v)) < 8 {
+			return errors.New("use at least 8 characters")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	id, err := a.create(ctx, strings.TrimSpace(name), strings.TrimSpace(email), password)
+	if err != nil {
+		return err
+	}
+	c.Successf("%s can sign in at %s. Their id is %v.", strings.TrimSpace(email), p.loginPath(), id)
+	if p.Roles != nil {
+		c.Infof("To let them do everything, add %q to Roles.SuperAdmins.", fmt.Sprint(id))
+	}
+	return nil
+}
+
+// doctorCommand is larakit:doctor, which looks for what stops a panel from working or leaves it open.
+type doctorCommand struct{ panel *Panel }
+
+func (*doctorCommand) Name() string { return "larakit:doctor" }
+func (*doctorCommand) Description() string {
+	return "Check the panel's settings, tables and users for problems"
+}
+
+// finding is one line of larakit:doctor: ok, a warning or a problem.
+type finding struct {
+	level   int // 0 ok, 1 warning, 2 problem
+	message string
+}
+
+func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
+	findings := doctor(ctx, d.panel)
+	problems, warnings := 0, 0
+	for _, f := range findings {
+		switch f.level {
+		case 0:
+			c.Success(f.message)
+		case 1:
+			warnings++
+			c.Warn(f.message)
+		default:
+			problems++
+			c.Error(f.message)
+		}
+	}
+	switch {
+	case problems > 0:
+		c.Linef("%s, %s.", plural(problems, "problem", "problems"), plural(warnings, "warning", "warnings"))
+		return console.Exit(1)
+	case warnings > 0:
+		c.Linef("No problems, %s.", plural(warnings, "warning", "warnings"))
+	default:
+		c.Line("No problems.")
+	}
+	return nil
+}
+
+func doctor(ctx context.Context, p *Panel) []finding {
+	var out []finding
+	ok := func(format string, args ...any) { out = append(out, finding{0, fmt.Sprintf(format, args...)}) }
+	warn := func(format string, args ...any) { out = append(out, finding{1, fmt.Sprintf(format, args...)}) }
+	fail := func(format string, args ...any) { out = append(out, finding{2, fmt.Sprintf(format, args...)}) }
+
+	cfg := config.From(ctx)
+	production := cfg.App.Env == config.Production
+	if cfg.App.Key == "" {
+		fail("APP_KEY is empty: sessions and signed links don't work. Run key:generate.")
+	} else {
+		ok("APP_KEY is set.")
+	}
+	if production {
+		if cfg.App.Debug {
+			fail("APP_DEBUG is on in production: errors show their code and settings to anyone.")
+		}
+		if cfg.Session.Secure == config.SecureNever {
+			warn("SESSION_SECURE_COOKIE is false in production: the session cookie may travel without HTTPS.")
+		}
+		if strings.HasPrefix(cfg.App.URL, "http://") {
+			warn("APP_URL is %s: links in emails, such as a password reset, use plain HTTP.", cfg.App.URL)
+		}
+	}
+
+	if p.Can == nil && p.Roles == nil {
+		warn("Everyone whom Access lets in may do everything. Give the panel Can or Roles to limit it.")
+	}
+	if p.CSP == "-" {
+		warn("The panel's page sends no Content-Security-Policy.")
+	}
+
+	conn := db.From(ctx)
+	reachable := conn != nil
+	if reachable {
+		if _, err := conn.Exec(ctx, "select 1"); err != nil {
+			fail("The database can't be reached: %v", err)
+			reachable = false
+		} else {
+			ok("The database answers.")
+		}
+	} else {
+		fail("The application has no database.")
+	}
+	hasTable := func(table string) bool {
+		has, err := conn.Schema().HasTable(ctx, table)
+		return err == nil && has
+	}
+	migrate := func(table, why string) bool {
+		if hasTable(table) {
+			return true
+		}
+		fail("The table %s is missing, %s. Run migrate.", table, why)
+		return false
+	}
+
+	if !reachable {
+		return out
+	}
+	if p.Roles != nil && migrate(rolesTable, "which keeps the roles") && migrate(permissionsTable, "which keeps the roles' permissions") && migrate(membersTable, "which keeps who has which role") {
+		ok("The tables of the roles are there.")
+	}
+	a := p.Auth
+	if a == nil || !migrate(a.table(), "where the people who sign in are kept") {
+		return out
+	}
+	switch n, err := a.count(ctx); {
+	case err != nil:
+		fail("The users can't be read: %v", err)
+	case n == 0:
+		warn("Nobody can sign in yet. Add someone with larakit:user.")
+	default:
+		ok("%s can sign in at %s.", plural(n, "person", "people"), p.loginPath())
+	}
+	if a.noReset {
+		return out
+	}
+	if q, found := cfg.Queue.Connections[cfg.Queue.Default]; found && q.Driver == "database" {
+		if table := cmp.Or(q.Table, "jobs"); !hasTable(table) {
+			fail("The table %s is missing, where the password reset emails wait to be sent. Add its migration and run migrate, or set QUEUE_CONNECTION to another queue.", table)
+		}
+	}
+	switch mailer := cfg.Mail.Mailer; {
+	case mailer == "":
+		warn("MAIL_MAILER is empty, so password reset emails go nowhere.")
+	case production && (mailer == "log" || mailer == "array"):
+		warn("MAIL_MAILER is %s in production, so password reset emails don't reach anyone.", mailer)
+	}
+	return out
+}
+
+// plural is "1 person" or "2 people".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
