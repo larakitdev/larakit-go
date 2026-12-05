@@ -10,6 +10,9 @@ import (
 	"go.laravel.com/web"
 )
 
+// lockedRole says why a role can't be ticked or unticked.
+const lockedRole = "It has permissions you don't have."
+
 // rolesFieldType marks, among the panel's types, that roles with a screen are on.
 const rolesFieldType = "field larakit:roles"
 
@@ -65,7 +68,11 @@ func roleChoices(ctx context.Context) []Choice {
 	}
 	out := make([]Choice, 0, len(rows))
 	for i, row := range rows {
-		out = append(out, Choice{Value: row.Name, Label: row.Label, Disabled: !yours[i]})
+		c := Choice{Value: row.Name, Label: row.Label}
+		if !yours[i] {
+			c.Disabled, c.Description = true, lockedRole
+		}
+		out = append(out, c)
 	}
 	return out
 }
