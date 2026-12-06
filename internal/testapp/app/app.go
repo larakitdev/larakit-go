@@ -328,12 +328,32 @@ func reports() *larakit.Page {
 				return []larakit.Stat{{Label: "Posts", Value: all}}, err
 			}),
 			larakit.Stats("secret", "Secret", func(context.Context) ([]larakit.Stat, error) { return nil, nil }).Allow(never),
+			larakit.ComponentWidget("visits", "Visits", "widgets/Visits", func(context.Context) (map[string]any, error) {
+				return map[string]any{"today": 12}, nil
+			}).Wide(),
 		).
 		Actions(
 			larakit.HeaderAsk("export", "Export", func(_ context.Context, in NoteInput) (string, error) {
 				return "Exported " + in.Text + ".", nil
 			}, larakit.TextInput("text", "File name").Required()).Icon("download"),
 			larakit.HeaderAction("hidden", "Hidden", func(context.Context) (string, error) { return "", nil }).
+				Authorize(func(context.Context, *larakit.None) bool { return false }),
+		)
+}
+
+// greeting is a page that the application's own component draws, with what Load answers, a button and calls
+// that the component runs, and one call that nobody may run.
+func greeting() *larakit.Page {
+	return larakit.NewPage("greeting", "Greeting").Icon("file").Component("pages/Greeting").
+		Load(func(context.Context) (map[string]any, error) {
+			return map[string]any{"message": "Hello from the server"}, nil
+		}).
+		Actions(larakit.HeaderAction("wave", "Wave", func(context.Context) (string, error) { return "Waved.", nil })).
+		Calls(
+			larakit.Call("greet", "Greet", func(_ context.Context, in NoteInput) (string, error) {
+				return "Hello, " + in.Text + ".", nil
+			}),
+			larakit.Call("never", "Never", func(context.Context, NoteInput) (string, error) { return "", nil }).
 				Authorize(func(context.Context, *larakit.None) bool { return false }),
 		)
 }
@@ -618,7 +638,7 @@ func Options() laravel.Options {
 			Plugins:   []*larakit.Plugin{stars.Plugin(average)},
 			Screens:   []larakit.Screen{Posts(), Topics()},
 			Dashboard: dashboard(),
-			Pages:     []*larakit.Page{reports(), settings()},
+			Pages:     []*larakit.Page{reports(), settings(), greeting()},
 			Dates:     7,
 			// Tests pick the language with a header; a real app reads the user or session.
 			LocaleOf:     func(r *web.Request) string { return r.Header.Get("X-Lang") },

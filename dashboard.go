@@ -33,6 +33,8 @@ type Widget struct {
 	sees  func(ctx context.Context, screen string) bool
 	check func(types map[string]bool) error
 	load  func(ctx context.Context) (map[string]any, error)
+	// component is the application's React component that draws a [ComponentWidget].
+	component string
 }
 
 // FilterSpec describes a filter control attached to a dashboard widget.
@@ -287,6 +289,23 @@ func CustomWidget(kind, name, label string, load func(ctx context.Context) (map[
 	return &Widget{name: name, label: label, kind: kind, check: given(load == nil, name), load: load}
 }
 
+// ComponentWidget is a widget that the application's own React component draws:
+// ComponentWidget("revenue", "Revenue", "widgets/Revenue", load) is drawn by
+// resources/js/larakit/components/widgets/Revenue.tsx, which gets load's answer as data, with reload. Larakit
+// draws the card, the title, the links, the filters, loading and errors around it, and the widget takes every
+// option of a widget, such as Wide, Poll, Filters, Link and Allow. Unlike [CustomWidget], whose type names a
+// plugin's component (stars/average), it names a file of the application: its type is "component".
+func ComponentWidget(name, label, component string, load func(ctx context.Context) (map[string]any, error)) *Widget {
+	w := &Widget{name: name, label: label, kind: "component", component: component, load: load}
+	w.check = func(map[string]bool) error {
+		if load == nil {
+			return fmt.Errorf("larakit: widget %s has no function to load it", name)
+		}
+		return checkCustom("widget "+name, component, "")
+	}
+	return w
+}
+
 func given(missing bool, name string) func(map[string]bool) error {
 	return func(map[string]bool) error {
 		if missing {
@@ -350,6 +369,9 @@ func (w *Widget) prepare(types map[string]bool) error {
 	if w.check == nil {
 		return fmt.Errorf("larakit: create widget %s with Stats, BarChart, LineChart, ColumnChart, DoughnutChart, PieChart, AreaChart or List", w.name)
 	}
+	if w.kind == "component" && w.component == "" {
+		return fmt.Errorf("larakit: widget %s: create a widget that the application draws with ComponentWidget", w.name)
+	}
 	if w.screen != "" && w.kind != "list" {
 		return fmt.Errorf("larakit: widget %s: only a List opens records of a screen", w.name)
 	}
@@ -393,6 +415,9 @@ func (w *Widget) define() map[string]any {
 	}
 	if w.assistive != "" {
 		out["assistive"] = w.assistive
+	}
+	if w.component != "" {
+		out["component"] = w.component
 	}
 	return out
 }

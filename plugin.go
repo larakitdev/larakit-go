@@ -134,8 +134,8 @@ func (p *Plugin) prepare() error {
 		if page == nil || page.load == nil {
 			return fail("a page is nil or has no Load")
 		}
-		if len(page.widgets) > 0 || len(page.actions) > 0 || page.form != nil {
-			return fail("the page %s has widgets, actions or a form, which are for a page of the panel", page.name)
+		if len(page.widgets) > 0 || page.form != nil || page.component != "" {
+			return fail("the page %s has widgets, a form or a component, which are for a page of the panel; the plugin's ui draws it", page.name)
 		}
 		if !slices.Contains(m.Pages, page.name) {
 			return fail("larakit.json does not list the page %q", page.name)

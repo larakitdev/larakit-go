@@ -239,8 +239,10 @@ func (p *Panel) checkBar(types map[string]bool) error {
 	}
 	for _, plugin := range p.Plugins {
 		for _, page := range plugin.Pages {
-			if err := checkIcon(icons, page.icon); err != nil {
-				return err
+			for _, name := range page.icons() {
+				if err := checkIcon(icons, name); err != nil {
+					return err
+				}
 			}
 		}
 	}

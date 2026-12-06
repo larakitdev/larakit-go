@@ -150,3 +150,60 @@ func TestDoctorFindsPluginCopies(t *testing.T) {
 		t.Error("a panel without plugins has nothing to say")
 	}
 }
+
+// A page with a component is drawn by the application: it loads data and has calls, but no widgets or form, and its
+// component is a path under resources/js/larakit/components. A page without one loads nothing and has no calls.
+func TestPageWithAComponentIsChecked(t *testing.T) {
+	load := func(context.Context) (map[string]any, error) { return map[string]any{"n": 1}, nil }
+	call := HeaderAction("go", "Go", func(context.Context) (string, error) { return "", nil })
+	widget := Stats("n", "N", func(context.Context) ([]Stat, error) { return nil, nil })
+	form := NewPageForm(func(context.Context) (struct{}, error) { return struct{}{}, nil },
+		func(context.Context, struct{}) (string, error) { return "", nil }, TextInput("a", "A"))
+	for _, tc := range []struct {
+		page *Page
+		want string
+	}{
+		{NewPage("p", "P").Component("pages/P").Load(load).Calls(call), ""},
+		{NewPage("p", "P").Component("pages/P"), ""},
+		{NewPage("p", "P").Component("../P"), `page p: the component "../P" is not a path under resources/js/larakit/components`},
+		{NewPage("p", "P").Component("pages/P").Widgets(widget), "has a component, which draws all of it, so it can't have widgets or a form"},
+		{NewPage("p", "P").Component("pages/P").Form(form), "has a component, which draws all of it, so it can't have widgets or a form"},
+		{NewPage("p", "P").Load(load), "loads data, which only a page with a component can show"},
+		{NewPage("p", "P").Calls(call), "has calls, which only a page with a component runs"},
+		{NewPage("p", "P").Component("pages/P").Actions(call).Calls(call), "the page p has two actions named go"},
+	} {
+		err := tc.page.prepare(map[string]bool{})
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("got %v, want %q", err, tc.want)
+		}
+	}
+	// A widget that the application draws names its file the same way, and only ComponentWidget makes one.
+	if err := ComponentWidget("v", "V", "../V", load).prepare(map[string]bool{}); err == nil || !strings.Contains(err.Error(), `widget v: the component "../V" is not a path`) {
+		t.Errorf("got %v", err)
+	}
+	if err := CustomWidget("component", "v", "V", load).prepare(map[string]bool{}); err == nil || !strings.Contains(err.Error(), "with ComponentWidget") {
+		t.Errorf("got %v", err)
+	}
+	if got := ComponentWidget("v", "V", "widgets/V", load).define(); got["type"] != "component" || got["component"] != "widgets/V" {
+		t.Errorf("the definition is %v", got)
+	}
+	def := NewPage("p", "P").Component("pages/P").define(context.Background())
+	if def["component"] != "pages/P" {
+		t.Errorf("the definition is %v", def)
+	}
+}
+
+// larakit:doctor says when the file of a page's component is missing.
+func TestDoctorFindsAPageComponent(t *testing.T) {
+	p := &Panel{Pages: []*Page{NewPage("test", "Test").Component("pages/Test")}}
+	dir := t.TempDir()
+	got := componentFiles(p, dir)
+	if len(got) != 1 || got[0].level != 2 || !strings.Contains(got[0].message, "pages/Test.tsx is missing, which draws the page test.") {
+		t.Fatalf("got %+v", got)
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "pages", "Test.tsx"), []byte("export default () => null"), 0o644)
+	if got := componentFiles(p, dir); len(got) != 1 || got[0].level != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}

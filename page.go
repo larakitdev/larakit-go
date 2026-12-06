@@ -15,7 +15,9 @@ import (
 // Page is a page of its own in the menu. [NewPage] creates one.
 //
 // A page in [Panel.Pages] shows a heading, a description, buttons and widgets, and needs no
-// browser code. A page of a plugin loads data with [Page.Load] and the plugin's component draws it.
+// browser code. A page with [Page.Component] is drawn by the application's own React component
+// instead, with the data that [Page.Load] gives, and runs the page's actions and [Page.Calls]
+// from the browser. A page of a plugin loads data with [Page.Load] and the plugin's component draws it.
 type Page struct {
 	name, label string
 	icon, group string
@@ -27,6 +29,8 @@ type Page struct {
 	permission  string
 	load        func(ctx context.Context) (map[string]any, error)
 	form        *PageForm
+	component   string
+	calls       []action.Action[None]
 }
 
 // NewPage creates a page. Its address is #/{name}, or #/{plugin}/{name} for a plugin's page,
@@ -55,9 +59,24 @@ func (p *Page) Widgets(w ...*Widget) *Page { p.widgets = w; return p }
 // permissions are page.{page}.action.{name}.
 func (p *Page) Actions(a ...action.Action[None]) *Page { p.actions = a; return p }
 
-// Load runs each time a plugin's page is opened, and the plugin's component shows its answer.
-// Only a plugin's page loads data: a page of the panel shows its widgets.
+// Load runs each time the page is opened, and the page's component gets its answer as data:
+// the application's component that [Page.Component] names, or a plugin's. A page without a
+// component shows its widgets instead, and can't load data. A partial reload of data runs it again.
 func (p *Page) Load(f func(ctx context.Context) (map[string]any, error)) *Page { p.load = f; return p }
+
+// Component draws the page's body with the application's own React component:
+// Component("pages/Report") is resources/js/larakit/components/pages/Report.tsx. Larakit draws
+// the menu, the heading, the description and the buttons of [Page.Actions]; the component gets
+// the answer of [Page.Load] as data, and run, which runs an action or a call of the page. A page
+// with a component has no widgets or form.
+func (p *Page) Component(name string) *Page { p.component = name; return p }
+
+// Calls are what the page's component runs on the server with run(name, payload), which are not
+// buttons: [Call] makes one. Their permissions are page.{page}.action.{name}, as the buttons'.
+func (p *Page) Calls(c ...action.Action[None]) *Page { p.calls = c; return p }
+
+// runnable are the page's buttons and calls, which run at the page's actions/{name}.
+func (p *Page) runnable() []action.Action[None] { return slices.Concat(p.actions, p.calls) }
 
 func (p *Page) allowed(ctx context.Context) bool {
 	return p.gate.allows(ctx, p.permission) && (p.allow == nil || p.allow(ctx))
@@ -68,8 +87,17 @@ func (p *Page) prepare(types map[string]bool) error {
 	if p.label == "" {
 		return fmt.Errorf("larakit: the page %s has no label", p.name)
 	}
-	if p.load != nil {
-		return fmt.Errorf("larakit: the page %s loads data, which only a plugin's page can show; use widgets", p.name)
+	if p.component != "" {
+		if err := checkCustom("page "+p.name, p.component, ""); err != nil {
+			return err
+		}
+		if len(p.widgets) > 0 || p.form != nil {
+			return fmt.Errorf("larakit: the page %s has a component, which draws all of it, so it can't have widgets or a form", p.name)
+		}
+	} else if p.load != nil {
+		return fmt.Errorf("larakit: the page %s loads data, which only a page with a component can show; name it with Component, or use widgets", p.name)
+	} else if len(p.calls) > 0 {
+		return fmt.Errorf("larakit: the page %s has calls, which only a page with a component runs; name it with Component", p.name)
 	}
 	var errs []error
 	names := map[string]bool{}
@@ -80,23 +108,30 @@ func (p *Page) prepare(types map[string]bool) error {
 		names[w.name] = true
 		errs = append(errs, w.prepare(types))
 	}
-	names = map[string]bool{}
-	for _, a := range p.actions {
-		if names[a.Name()] {
-			return fmt.Errorf("larakit: the page %s has two actions named %s", p.name, a.Name())
-		}
-		names[a.Name()] = true
-		errs = append(errs, looks("action", a.Name(), a.Info), checkAsk(a.Name(), a.Form, types))
-	}
+	errs = append(errs, p.checkActions(types))
 	if p.form != nil {
 		errs = append(errs, p.form.check(p.name, types))
 	}
 	return errors.Join(errs...)
 }
 
+// checkActions checks the page's buttons and calls, whose names are one list.
+func (p *Page) checkActions(types map[string]bool) error {
+	var errs []error
+	names := map[string]bool{}
+	for _, a := range p.runnable() {
+		if names[a.Name()] {
+			return fmt.Errorf("larakit: the page %s has two actions named %s", p.name, a.Name())
+		}
+		names[a.Name()] = true
+		errs = append(errs, looks("action", a.Name(), a.Info), checkAsk(a.Name(), a.Form, types))
+	}
+	return errors.Join(errs...)
+}
+
 func (p *Page) icons() []string {
 	names := []string{p.icon}
-	for _, a := range p.actions {
+	for _, a := range p.runnable() {
 		names = append(names, actionIcons(a.Info)...)
 	}
 	if p.form != nil {
@@ -114,19 +149,25 @@ func (p *Page) bindAs(g gate, permission, group, label string) []Permission {
 	if p.form != nil {
 		list = append(list, Permission{Name: p.permission + ".save", Label: "Save", Group: group})
 	}
-	for _, a := range p.actions {
+	for _, a := range p.runnable() {
 		list = append(list, Permission{Name: p.permission + ".action." + a.Name(), Label: a.Text, Group: group})
 	}
 	return list
 }
 
-func (p *Page) define(ctx context.Context) map[string]any {
+// buttons are the page's buttons that the visitor may run.
+func (p *Page) buttons(ctx context.Context) []action.Info {
 	actions := []action.Info{}
 	for _, a := range p.actions {
 		if p.gate.allows(ctx, p.permission+".action."+a.Name()) && a.Allowed(ctx, &None{}) {
 			actions = append(actions, said(ctx, a.Info))
 		}
 	}
+	return actions
+}
+
+func (p *Page) define(ctx context.Context) map[string]any {
+	actions := p.buttons(ctx)
 	widgets := []map[string]any{}
 	for _, w := range p.widgets {
 		if w.allow == nil || w.allow(ctx) {
@@ -134,6 +175,9 @@ func (p *Page) define(ctx context.Context) map[string]any {
 		}
 	}
 	out := map[string]any{"name": p.name, "label": p.label, "icon": p.icon, "group": p.group, "description": p.description, "actions": actions, "widgets": widgets}
+	if p.component != "" {
+		out["component"] = p.component
+	}
 	if p.form != nil {
 		out["form"] = map[string]any{
 			"fields":  p.form.shown(ctx),
@@ -178,5 +222,17 @@ func (p *Page) act(r *web.Request) *web.Response {
 	if !p.allowed(r) {
 		return web.Abort(403)
 	}
-	return execAction(r, p.actions, p.gate, p.permission+".action", &None{})
+	return execAction(r, p.runnable(), p.gate, p.permission+".action", &None{})
+}
+
+// data is what the page's Load answers, for its component: an empty object without Load.
+func (p *Page) data(ctx context.Context) (map[string]any, error) {
+	if p.load == nil {
+		return map[string]any{}, nil
+	}
+	data, err := p.load(ctx)
+	if data == nil {
+		data = map[string]any{}
+	}
+	return data, err
 }

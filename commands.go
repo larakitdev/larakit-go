@@ -255,7 +255,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 
 // componentFiles is whether every component that a screen names is a file of the application.
 func componentFiles(p *Panel, dir string) []finding {
-	var names []string
+	var names, pages []string
 	for _, s := range p.screens {
 		if s, ok := s.(interface{ components() []string }); ok {
 			names = append(names, s.components()...)
@@ -264,11 +264,28 @@ func componentFiles(p *Panel, dir string) []finding {
 	for _, part := range slices.Sorted(maps.Keys(p.Parts)) {
 		names = append(names, p.Parts[part])
 	}
+	// A page's component draws all of the page: without its file the page is empty.
+	for _, pg := range p.Pages {
+		if pg.component != "" {
+			names, pages = append(names, pg.component), append(pages, "page "+pg.name)
+		}
+	}
+	// A widget's component draws all of the widget.
+	widgets := slices.Clone(p.widgets)
+	for _, pg := range p.Pages {
+		widgets = append(widgets, pg.widgets...)
+	}
+	for _, w := range widgets {
+		if w.component != "" {
+			names, pages = append(names, w.component), append(pages, "widget "+w.name)
+		}
+	}
 	if len(names) == 0 {
 		return nil
 	}
 	var out []finding
-	for _, name := range names {
+	first := len(names) - len(pages)
+	for i, name := range names {
 		found := false
 		for _, ext := range []string{".tsx", ".jsx", ".ts", ".js"} {
 			if info, err := os.Stat(filepath.Join(dir, name+ext)); err == nil && !info.IsDir() {
@@ -276,7 +293,11 @@ func componentFiles(p *Panel, dir string) []finding {
 				break
 			}
 		}
-		if !found {
+		switch {
+		case found:
+		case i >= first:
+			out = append(out, finding{2, fmt.Sprintf("%s/%s.tsx is missing, which draws the %s.", dir, name, pages[i-first])})
+		default:
 			out = append(out, finding{2, fmt.Sprintf("%s/%s.tsx is missing, which a screen names with Component.", dir, name)})
 		}
 	}

@@ -24,7 +24,8 @@ func Plugin(average func(ctx context.Context) (float64, error)) *larakit.Plugin 
 		Dashboard: []*larakit.Widget{
 			larakit.CustomWidget("stars/average", "stars-average", "Average rating", data),
 		},
-		Pages: []*larakit.Page{larakit.NewPage("ratings", "Ratings").Load(data).Icon("star").Group("Content")},
+		Pages: []*larakit.Page{larakit.NewPage("ratings", "Ratings").Load(data).Icon("star").Group("Content").
+			Calls(larakit.HeaderAction("thank", "Thank", func(context.Context) (string, error) { return "Thank you", nil }))},
 		Presets: map[string]larakit.Preset{
 			"night": {
 				Tokens: map[string]string{"primary": "#7c3aed", "radius": "1rem"},

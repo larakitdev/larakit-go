@@ -208,6 +208,13 @@ func (p *Panel) Check() error {
 			return err
 		}
 	}
+	for _, plugin := range p.Plugins {
+		for _, page := range plugin.Pages {
+			if err := page.checkActions(types); err != nil {
+				return err
+			}
+		}
+	}
 	if err := p.checkBar(types); err != nil {
 		return err
 	}
@@ -329,6 +336,12 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			p.inertiaRoutes(route)
 			for _, page := range p.Pages {
 				page.routes(route, p.Path)
+			}
+			for _, plugin := range p.Plugins {
+				for _, page := range plugin.Pages {
+					// A plugin's page runs its buttons and calls at {p}/api/{plugin}/{page}/actions/{name}.
+					actionRoutes(route, p.Path+"/api/"+plugin.manifest.ID+"/"+page.name+"/actions/{action}", page.act)
+				}
 			}
 			for _, plugin := range p.Plugins {
 				if plugin.Routes != nil {
