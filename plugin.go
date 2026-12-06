@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"regexp"
 	"slices"
@@ -25,10 +24,7 @@ import (
 // plugins you trust. The permissions in a manifest inform people, they don't limit code.
 type Plugin struct {
 	// Manifest is the plugin's larakit.json, see protocol/plugin.schema.json.
-	Manifest []byte
-	// Files has the script and style that the manifest names for the embedded UI. A plugin that draws with
-	// its ui folder needs none.
-	Files     fs.FS
+	Manifest  []byte
 	Screens   []Screen
 	Dashboard []*Widget
 	// Pages are added to the menu, after the screens.
@@ -36,7 +32,7 @@ type Plugin struct {
 	// Presets are looks. The panel uses one as "id/name".
 	Presets map[string]Preset
 	// Routes adds requests, which only people allowed in the panel can make. Their paths must
-	// start with prefix, which is {panel}/api/plugins/{id}. Paths below prefix+"/pages" are Larakit's.
+	// start with prefix, which is {panel}/api/plugins/{id}.
 	Routes func(route *routing.Router, prefix string)
 	// Boot adds anything else to the application, such as migrations or jobs.
 	Boot func(app *laravel.Registrar) error
@@ -54,8 +50,6 @@ type manifest struct {
 	Protocol  int      `json:"protocol"`
 	Languages []string `json:"languages"`
 	UI        string   `json:"ui"`
-	Script    string   `json:"script"`
-	Style     string   `json:"style"`
 	Columns   []string `json:"columns"`
 	Fields    []string `json:"fields"`
 	Widgets   []string `json:"widgets"`
@@ -67,7 +61,6 @@ type manifest struct {
 
 var (
 	validType = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
-	validFile = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
 	// validUI is a folder below the plugin's larakit.json, such as ui or web/ui: no .., no leading /.
 	validUI = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$`)
 )
@@ -93,25 +86,18 @@ func (p *Plugin) prepare() error {
 	if !slices.Contains(m.Languages, "go") {
 		return fail("larakit.json does not list go as a language")
 	}
-	for _, file := range []string{m.Script, m.Style} {
-		if file == "" {
-			continue
-		}
-		if !validFile.MatchString(file) {
-			return fail("%q is not a file name", file)
-		}
-		if p.Files == nil {
-			return fail("larakit.json names %s, but Files is not set", file)
-		}
-		if info, err := fs.Stat(p.Files, file); err != nil || info.IsDir() {
-			return fail("the file %s is missing", file)
-		}
+	var old struct {
+		Script *string `json:"script"`
+		Style  *string `json:"style"`
+	}
+	if json.Unmarshal(p.Manifest, &old) == nil && (old.Script != nil || old.Style != nil) {
+		return fail("larakit.json names a script or style, which only the embedded UI of Larakit 0.4 loaded: draw with a ui folder instead (ui in larakit.json)")
 	}
 	if m.UI != "" && (len(m.UI) > 200 || !validUI.MatchString(m.UI)) {
 		return fail("ui %q is not a folder below larakit.json, such as ui", m.UI)
 	}
-	// What the plugin draws comes with its ui folder (or, until the embedded UI goes, its script).
-	drawn := m.UI != "" || m.Script != ""
+	// What the plugin draws comes with its ui folder.
+	drawn := m.UI != ""
 	components := slices.Concat(m.Columns, m.Fields, m.Widgets, m.Pages, m.Bars)
 	if len(components) > 0 && !drawn {
 		return fail("larakit.json has columns, fields, widgets, pages or bars, but no ui")

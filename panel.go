@@ -4,10 +4,8 @@ package larakit
 import (
 	"cmp"
 	"context"
-	"embed"
 	"errors"
 	"fmt"
-	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -21,12 +19,8 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
-	"go.laravel.com/view"
 	"go.laravel.com/web"
 )
-
-//go:embed all:assets
-var assets embed.FS
 
 // Screen is a resource in a panel. [For] creates one.
 type Screen interface {
@@ -117,8 +111,6 @@ type Panel struct {
 	Notifications *Notifications
 	// Logo is a picture in place of the name, such as "/img/logo.svg". LogoDark is the one for dark mode.
 	Logo, LogoDark string
-	// Favicon is the picture in the browser's tab.
-	Favicon string
 	// Icons adds icons: a name and the path of an SVG line drawing, 24 by 24.
 	Icons map[string]string
 	// Can decides permissions by name, such as "posts.update" or "widget.overview". It
@@ -243,12 +235,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		app.Migrations(rolesMigration, rolesTenantMigration)
 	}
 	for _, plugin := range p.Plugins {
-		if plugin.Files != nil {
-			namespace := "larakit-" + plugin.manifest.ID
-			app.Assets(namespace, plugin.Files)
-			files := &zipped{namespace: namespace, files: plugin.Files, cache: map[string]zippedFile{}}
-			app.Middleware(func(m *laravel.Middleware) { m.Global.Append(files) })
-		}
 		if plugin.Boot != nil {
 			if err := plugin.Boot(app); err != nil {
 				return fmt.Errorf("larakit: plugin %s: %w", plugin.manifest.ID, err)
@@ -256,16 +242,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	}
 	p.registerCommands(app)
-	files, err := fs.Sub(assets, "assets")
-	if err != nil {
-		return err
-	}
-	app.Assets("larakit", files)
-	small, err := newPacked(files)
-	if err != nil {
-		return err
-	}
-	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
 	// Global, so that every answer of the panel has them, whoever drew it: see securityHeaders. Appended, so inside
 	// the framework's middleware.SecurityHeaders, whose X-Frame-Options: SAMEORIGIN would otherwise come first.
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(web.MiddlewareFunc(p.securityHeaders)) })
@@ -291,7 +267,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		api := strings.HasPrefix(r.URL.Path, p.Path+"/api/")
 		if p.tenancy != nil {
 			var resp *web.Response
-			if r, resp = p.resolveTenancy(r, api); resp != nil {
+			if r, resp = p.resolveTenancy(r); resp != nil {
 				return resp
 			}
 		}
@@ -300,9 +276,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
-			if role, kept := p.previewing(r, api); role != "" {
+			if role := p.previewing(r); role != "" {
 				as, resp := p.preview(r, given, role)
-				if resp != nil && kept && (resp.Status == http.StatusForbidden || resp.Status == http.StatusNotFound) {
+				if resp != nil && (resp.Status == http.StatusForbidden || resp.Status == http.StatusNotFound) {
 					// The role is gone, or the visitor no longer holds all of it: the preview ends by itself, as a
 					// tenant that was taken away does, instead of shutting the visitor out of the panel.
 					r.Session().Forget(previewKey)
@@ -334,8 +310,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		// An address under the JSON endpoints that is none of them is not found, as JSON, whoever asks.
 		route.Any(p.Path+"/api/{rest...}", func(*web.Request) *web.Response { return web.Abort(404) })
 		route.Middleware(guard, web.MiddlewareFunc(p.errorPages)).Group(func(route *routing.Router) {
-			// The embedded panel stays at an address of its own until it is removed (0.5).
-			route.Get(p.Path+"/embedded", p.shell)
 			route.Get(p.Path+"/api/panel", p.define)
 			route.Get(p.Path+"/api/search", p.search)
 			route.Get(p.Path+"/api/badges", p.badges)
@@ -357,9 +331,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				page.routes(route, p.Path)
 			}
 			for _, plugin := range p.Plugins {
-				if len(plugin.Pages) > 0 {
-					route.Get(p.Path+"/api/plugins/"+plugin.manifest.ID+"/pages/{page}", plugin.page)
-				}
 				if plugin.Routes != nil {
 					plugin.Routes(route, p.Path+"/api/plugins/"+plugin.manifest.ID)
 				}
@@ -406,24 +377,6 @@ func (p *Panel) badges(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"badges": out})
 }
 
-// asset is the path of a file, with an id that changes when the file does. The host
-// is left out, so it can't be wrong behind a proxy.
-func asset(r *web.Request, namespace, name string) string {
-	url := view.VendorAsset(r, namespace, name)
-	return url[strings.Index(url, "/vendor/"):]
-}
-
-func (p *Panel) shell(r *web.Request) *web.Response {
-	_, lang, dir, _ := p.resolveLocale(r)
-	icon := ""
-	if p.Favicon != "" {
-		icon = `<link rel="icon" href="` + html.EscapeString(p.Favicon) + `">`
-	}
-	return web.HTML(fmt.Sprintf(`<!doctype html><html lang="%s" dir="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>%s<link rel="stylesheet" href="%s"></head><body><div id="larakit" data-path="%s" data-loading-delay="%d"></div><script type="module" src="%s"></script></body></html>`,
-		html.EscapeString(lang), dir, html.EscapeString(p.Name), icon, html.EscapeString(asset(r, "larakit", "style.css")),
-		p.Path, p.layout.LoadingDelay, html.EscapeString(asset(r, "larakit", "app.js")))).WithHeader("Cache-Control", "no-cache")
-}
-
 func (p *Panel) define(r *web.Request) *web.Response { return web.JSON(p.definition(r)) }
 
 // definition is what the panel tells the browser about itself: its menu, theme, user and screens.
@@ -454,13 +407,7 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 				pages = append(pages, map[string]any{"type": m.ID + "/" + page.name, "label": page.label, "icon": page.icon, "group": page.group})
 			}
 		}
-		urls := map[string]string{}
-		for _, file := range []string{m.Script, m.Style} {
-			if file != "" {
-				urls[file] = asset(r, "larakit-"+m.ID, file)
-			}
-		}
-		entry := map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "ui": m.UI != "", "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)}
+		entry := map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)}
 		if len(m.Hooks) > 0 {
 			entry["hooks"] = append([]string{}, m.Hooks...)
 		}

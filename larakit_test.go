@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -255,7 +254,7 @@ func TestAccessIsEnforcedOnEveryRoute(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {
 		o.Packages[0].(*larakit.Panel).Access = func(*web.Request) bool { return false }
 	})
-	for _, p := range []string{"", "/api/panel", "/api/dashboard/overview", "/api/plugins/stars/about", "/api/plugins/stars/pages/ratings", "/api/posts", "/api/posts/1", "/api/posts/options/user_id", "/api/posts/filters/author"} {
+	for _, p := range []string{"", "/api/panel", "/api/dashboard/overview", "/api/plugins/stars/about", "/stars/ratings", "/api/posts", "/api/posts/1", "/api/posts/options/user_id", "/api/posts/filters/author"} {
 		c.GetJSON("/admin" + p).AssertStatus(http.StatusForbidden)
 	}
 	c.PostJSON("/admin/api/posts/bulk/publish", map[string]any{"all": true}).AssertStatus(http.StatusForbidden)
@@ -318,12 +317,11 @@ func TestMissingAccessStopsTheApplication(t *testing.T) {
 
 func TestThemeIsChecked(t *testing.T) {
 	for name, theme := range map[string]larakit.Theme{
-		"preset":     {Preset: "nope"},
-		"mode":       {Mode: "nope"},
-		"token":      {Tokens: map[string]string{"nope": "red"}},
-		"value":      {Dark: map[string]string{"bg": "red; } body { display: none"}},
-		"url":        {Light: map[string]string{"bg": "URL(https://example.com)"}},
-		"stylesheet": {Stylesheets: []string{"//example.com/a.css"}},
+		"preset": {Preset: "nope"},
+		"mode":   {Mode: "nope"},
+		"token":  {Tokens: map[string]string{"nope": "red"}},
+		"value":  {Dark: map[string]string{"bg": "red; } body { display: none"}},
+		"url":    {Light: map[string]string{"bg": "URL(https://example.com)"}},
 	} {
 		p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Theme: theme}
 		if err := p.Register(nil); err == nil || !strings.HasPrefix(err.Error(), "larakit: ") {
@@ -343,25 +341,6 @@ func TestThemeNamesMatchTheProtocol(t *testing.T) {
 	}
 	if !slices.Equal(want.Presets, larakit.Presets) || !slices.Equal(want.Tokens, larakit.TokenNames) {
 		t.Error("theme names differ from protocol/theme.json")
-	}
-}
-
-func TestFilesHaveVersionedAddresses(t *testing.T) {
-	c := client(t, nil)
-	page := c.Get("/admin/embedded").AssertOK()
-	if got := page.Header.Get("Cache-Control"); got != "no-cache" {
-		t.Errorf("page: Cache-Control %q", got)
-	}
-	found := regexp.MustCompile(`"(/vendor/larakit/(?:app\.js|style\.css)\?id=[0-9a-f]+)"`).FindAllStringSubmatch(string(page.Body), -1)
-	if len(found) != 2 {
-		t.Fatalf("addresses: %v in %s", found, page.Body)
-	}
-	for _, f := range found {
-		for _, encoding := range []string{"br", "identity"} {
-			if got := c.WithHeader("Accept-Encoding", encoding).Get(f[1]).AssertOK().Header.Get("Cache-Control"); !strings.Contains(got, "immutable") {
-				t.Errorf("%s: Cache-Control %q", f[1], got)
-			}
-		}
 	}
 }
 

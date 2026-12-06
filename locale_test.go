@@ -63,9 +63,6 @@ func TestLocalizationAndOverrides(t *testing.T) {
 	if ar["locale"] != "ar" || ar["dir"] != "rtl" {
 		t.Fatalf("ar resolved to %v / %v", ar["locale"], ar["dir"])
 	}
-	if got := c.Get("/admin/embedded?lang=ar").AssertOK().Body; !strings.Contains(got, `<html lang="ar" dir="rtl"`) {
-		t.Fatalf("shell HTML missing RTL attrs: %s", got)
-	}
 
 	// Turkish ("tr-TR" -> "tr", localized nav.logout)
 	tr := c.GetJSON("/admin/api/panel?lang=tr-TR").AssertOK().JSON[map[string]any]()
@@ -207,10 +204,6 @@ func TestLoadingDelayAndRichEditorAndPageFormLayout(t *testing.T) {
 		p.Pages = append(p.Pages, page)
 	})
 
-	html := c.Get("/admin/embedded").AssertOK().Body
-	if !strings.Contains(html, `data-loading-delay="0"`) {
-		t.Fatalf("expected data-loading-delay=\"0\" in shell HTML: %s", html)
-	}
 	body := c.GetJSON("/admin/api/panel").AssertOK().JSON[map[string]any]()
 	if got := dig(body, "layout.loadingDelay"); got != float64(0) {
 		t.Fatalf("layout.loadingDelay = %v, want 0", got)

@@ -3,7 +3,6 @@ package larakit
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"go.laravel.com/web"
 )
@@ -56,17 +55,16 @@ const tenantKeyInSession = "larakit.tenant"
 // Tenancy enables multi-tenancy on the panel. fn returns the tenants that the authenticated
 // visitor may access. On every authenticated panel request, pages included, Larakit resolves the
 // active tenant: the one chosen with the tenant switcher and kept in the session (POST {panel}/tenant),
-// or the first tenant when none was chosen or the chosen one is no longer allowed. A JSON request
-// under {panel}/api/ may name another tenant with the X-Larakit-Tenant header (or the "tenant" query
-// parameter); an unauthorized or unknown tenant ID named that way is answered with 403 Forbidden.
+// or the first tenant when none was chosen or the chosen one is no longer allowed. Pages and the JSON
+// endpoints under {panel}/api/ answer for that tenant.
 func (p *Panel) Tenancy(fn func(ctx context.Context) ([]Tenant, error)) *Panel {
 	p.tenancy = fn
 	return p
 }
 
-// resolveTenancy resolves the visitor's allowed tenants and active tenant for a panel request. Only a JSON
-// request (api) may name a tenant itself; otherwise the session's choice holds.
-func (p *Panel) resolveTenancy(r *web.Request, api bool) (*web.Request, *web.Response) {
+// resolveTenancy resolves the visitor's allowed tenants and active tenant for a panel request: the session's choice,
+// while the visitor may still see it.
+func (p *Panel) resolveTenancy(r *web.Request) (*web.Request, *web.Response) {
 	if p.tenancy == nil {
 		return r, nil
 	}
@@ -84,21 +82,9 @@ func (p *Panel) resolveTenancy(r *web.Request, api bool) (*web.Request, *web.Res
 		}
 		return tenants[i], true
 	}
-	requested := ""
-	if api {
-		requested = strings.TrimSpace(r.Header.Get("X-Larakit-Tenant"))
-		if requested == "" && r.URL != nil {
-			requested = strings.TrimSpace(r.URL.Query().Get("tenant"))
-		}
-	}
 	var active Tenant
 	hasActive := false
-	switch {
-	case requested != "":
-		if active, hasActive = find(requested); !hasActive {
-			return r, web.JSON(map[string]any{"message": "You do not have access to this tenant."}).WithStatus(403)
-		}
-	case r.HasSession():
+	if r.HasSession() {
 		// The switcher's choice, while the visitor may still see that tenant.
 		chosen, _ := r.Session().Get(tenantKeyInSession).(string)
 		active, hasActive = find(chosen)

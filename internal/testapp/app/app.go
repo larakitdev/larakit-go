@@ -667,14 +667,11 @@ func notifications() *larakit.Notifications {
 	}
 }
 
-// theme lets you try looks without editing code: LARAKIT_PRESET=ocean LARAKIT_PRIMARY=#7c3aed LARAKIT_STYLESHEET=/css/panel.css.
+// theme lets you try looks without editing code: LARAKIT_PRESET=ocean LARAKIT_PRIMARY=#7c3aed.
 func theme() larakit.Theme {
 	t := larakit.Theme{Preset: os.Getenv("LARAKIT_PRESET")}
 	if c := os.Getenv("LARAKIT_PRIMARY"); c != "" {
 		t.Tokens = map[string]string{"primary": c}
-	}
-	if css := os.Getenv("LARAKIT_STYLESHEET"); css != "" {
-		t.Stylesheets = []string{css}
 	}
 	return t
 }

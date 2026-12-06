@@ -18,8 +18,6 @@ type Theme struct {
 	// Light and Dark override Tokens in one mode.
 	Light map[string]string `json:"light"`
 	Dark  map[string]string `json:"dark"`
-	// Stylesheets are loaded after Larakit's own, for anything tokens can't reach.
-	Stylesheets []string `json:"stylesheets"`
 }
 
 // Presets and TokenNames are part of the protocol: see protocol/theme.json.
@@ -33,8 +31,8 @@ var (
 		"radius", "btn-radius", "input-radius", "card-radius", "badge-radius",
 		"font", "font-mono", "space",
 	}
-	badToken  = regexp.MustCompile(`[;{}<>]|(?i:url\()`)
-	goodSheet = regexp.MustCompile(`^/[^/\\]`)
+	badToken = regexp.MustCompile(`[;{}<>]|(?i:url\()`)
+	sitePath = regexp.MustCompile(`^/[^/\\]`)
 )
 
 func (t Theme) prepare(plugins map[string]Preset) (Theme, error) {
@@ -75,14 +73,6 @@ func (t Theme) prepare(plugins map[string]Preset) (Theme, error) {
 				return t, fmt.Errorf("larakit: theme token %q has an invalid value", k)
 			}
 		}
-	}
-	for _, s := range t.Stylesheets {
-		if !goodSheet.MatchString(s) {
-			return t, fmt.Errorf("larakit: stylesheet %q must be a path on this site, such as /css/panel.css", s)
-		}
-	}
-	if t.Stylesheets == nil {
-		t.Stylesheets = []string{}
 	}
 	return t, nil
 }

@@ -180,22 +180,3 @@ func (p *Page) act(r *web.Request) *web.Response {
 	}
 	return execAction(r, p.actions, p.gate, p.permission+".action", &None{})
 }
-
-func (p *Plugin) page(r *web.Request) *web.Response {
-	name := r.PathValue("page")
-	i := slices.IndexFunc(p.Pages, func(page *Page) bool { return page.name == name })
-	if i < 0 {
-		return web.Abort(404)
-	}
-	if !p.Pages[i].allowed(r) {
-		return web.Abort(403)
-	}
-	data, err := p.Pages[i].load(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if data == nil {
-		data = map[string]any{}
-	}
-	return web.JSON(data)
-}

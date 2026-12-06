@@ -3,7 +3,7 @@
 # Larakit for Go
 
 Admin panels for [Laravel Go](https://laravel.com/go): tables, forms, actions, dashboards, themes, plugins and
-roles, with a polished React UI built into the package. Your project needs no Node and no build step.
+roles, drawn by `@larakit/react` as Inertia pages in your application's React frontend.
 
 ![A Larakit dashboard](https://raw.githubusercontent.com/larakitdev/larakit/main/docs/images/dashboard.png)
 

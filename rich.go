@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// richPolicy keeps what the rich editor makes, the same as the browser does (ui/src/rich.tsx).
+// richPolicy keeps what the rich editor makes, the same as the browser does (ui/packages/react/src/kit/rich.tsx).
 // Everything else goes: scripts, styles, event handlers, and links that are not http, https,
 // mailto, a path or an anchor.
 var richPolicy = func() *bluemonday.Policy {

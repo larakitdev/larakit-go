@@ -3,8 +3,7 @@ package stars
 
 import (
 	"context"
-	"embed"
-	"io/fs"
+	_ "embed"
 
 	larakit "github.com/larakitdev/larakit-go"
 	"go.laravel.com/routing"
@@ -14,22 +13,14 @@ import (
 //go:embed larakit.json
 var manifest []byte
 
-//go:embed assets
-var assets embed.FS
-
 // Plugin shows ratings as stars. average is what the dashboard shows.
 func Plugin(average func(ctx context.Context) (float64, error)) *larakit.Plugin {
-	files, err := fs.Sub(assets, "assets")
-	if err != nil {
-		panic(err)
-	}
 	data := func(ctx context.Context) (map[string]any, error) {
 		n, err := average(ctx)
 		return map[string]any{"average": n, "max": 5}, err
 	}
 	return &larakit.Plugin{
 		Manifest: manifest,
-		Files:    files,
 		Dashboard: []*larakit.Widget{
 			larakit.CustomWidget("stars/average", "stars-average", "Average rating", data),
 		},
