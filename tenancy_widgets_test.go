@@ -454,3 +454,27 @@ func TestDashboardWidgetUpgradesAndFilters(t *testing.T) {
 		t.Error("expected Panel.Check to reject duplicate widget filter names")
 	}
 }
+
+// The tenant chosen with the switcher is kept in the session: pages, records, the JSON endpoints and the search all
+// show it, and a record of another tenant is not found.
+func TestTenantConformance(t *testing.T) {
+	runCases(t, "../protocol/conformance/tenant.json", client(t, func(o *laravel.Options) {
+		withInertia(o)
+		p := o.Packages[0].(*larakit.Panel)
+		p.Tenancy(func(ctx context.Context) ([]larakit.Tenant, error) {
+			beta := larakit.Tenant{ID: "beta", Name: "Beta Labs"}
+			if ctx.(*web.Request).Header.Get("X-User") == "bob" {
+				return []larakit.Tenant{beta}, nil
+			}
+			return []larakit.Tenant{{ID: "acme", Name: "Acme Corp"}, beta}, nil
+		})
+		for i, s := range p.Screens {
+			if posts, ok := s.(*larakit.Resource[app.Post]); ok {
+				// Acme has the drafts, Beta the published posts.
+				p.Screens[i] = posts.GloballySearchable().Query(func(ctx context.Context, q *model.Builder[app.Post]) *model.Builder[app.Post] {
+					return q.Where("status", "=", map[string]string{"acme": "draft", "beta": "published"}[larakit.TenantID(ctx)])
+				})
+			}
+		}
+	}))
+}

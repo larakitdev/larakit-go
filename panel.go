@@ -281,9 +281,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			return web.Redirect(login)
 		}
 		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path+"/embedded"
-		if api && p.tenancy != nil {
+		if p.tenancy != nil {
 			var resp *web.Response
-			if r, resp = p.resolveTenancy(r); resp != nil {
+			if r, resp = p.resolveTenancy(r, api); resp != nil {
 				return resp
 			}
 		}

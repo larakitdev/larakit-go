@@ -49,18 +49,24 @@ func TenantID(ctx context.Context) string {
 	return t.ID
 }
 
+// tenantKeyInSession is where the session keeps the tenant the visitor chose with the tenant switcher
+// (POST {panel}/tenant), so pages, a reload, a new tab and the JSON endpoints all show the same tenant.
+const tenantKeyInSession = "larakit.tenant"
+
 // Tenancy enables multi-tenancy on the panel. fn returns the tenants that the authenticated
-// visitor may access. On authenticated panel API requests, Larakit resolves the active tenant
-// from the X-Larakit-Tenant header (falling back to the "tenant" query parameter), defaults
-// to the first tenant when none is specified, and responds with 403 Forbidden if an
-// unauthorized or unknown tenant ID is requested.
+// visitor may access. On every authenticated panel request, pages included, Larakit resolves the
+// active tenant: the one chosen with the tenant switcher and kept in the session (POST {panel}/tenant),
+// or the first tenant when none was chosen or the chosen one is no longer allowed. A JSON request
+// under {panel}/api/ may name another tenant with the X-Larakit-Tenant header (or the "tenant" query
+// parameter); an unauthorized or unknown tenant ID named that way is answered with 403 Forbidden.
 func (p *Panel) Tenancy(fn func(ctx context.Context) ([]Tenant, error)) *Panel {
 	p.tenancy = fn
 	return p
 }
 
-// resolveTenancy resolves the visitor's allowed tenants and active tenant for an API request.
-func (p *Panel) resolveTenancy(r *web.Request) (*web.Request, *web.Response) {
+// resolveTenancy resolves the visitor's allowed tenants and active tenant for a panel request. Only a JSON
+// request (api) may name a tenant itself; otherwise the session's choice holds.
+func (p *Panel) resolveTenancy(r *web.Request, api bool) (*web.Request, *web.Response) {
 	if p.tenancy == nil {
 		return r, nil
 	}
@@ -71,26 +77,34 @@ func (p *Panel) resolveTenancy(r *web.Request) (*web.Request, *web.Response) {
 	if tenants == nil {
 		tenants = []Tenant{}
 	}
-	requested := strings.TrimSpace(r.Header.Get("X-Larakit-Tenant"))
-	if requested == "" && r.URL != nil {
-		requested = strings.TrimSpace(r.URL.Query().Get("tenant"))
+	find := func(id string) (Tenant, bool) {
+		i := slices.IndexFunc(tenants, func(t Tenant) bool { return id != "" && t.ID == id })
+		if i < 0 {
+			return Tenant{}, false
+		}
+		return tenants[i], true
+	}
+	requested := ""
+	if api {
+		requested = strings.TrimSpace(r.Header.Get("X-Larakit-Tenant"))
+		if requested == "" && r.URL != nil {
+			requested = strings.TrimSpace(r.URL.Query().Get("tenant"))
+		}
 	}
 	var active Tenant
 	hasActive := false
-	if requested != "" {
-		for _, t := range tenants {
-			if t.ID == requested {
-				active = t
-				hasActive = true
-				break
-			}
-		}
-		if !hasActive {
+	switch {
+	case requested != "":
+		if active, hasActive = find(requested); !hasActive {
 			return r, web.JSON(map[string]any{"message": "You do not have access to this tenant."}).WithStatus(403)
 		}
-	} else if len(tenants) > 0 {
-		active = tenants[0]
-		hasActive = true
+	case r.HasSession():
+		// The switcher's choice, while the visitor may still see that tenant.
+		chosen, _ := r.Session().Get(tenantKeyInSession).(string)
+		active, hasActive = find(chosen)
+	}
+	if !hasActive && len(tenants) > 0 {
+		active, hasActive = tenants[0], true
 	}
 	ctx := context.WithValue(r, tenantsListKey{}, slices.Clone(tenants))
 	if hasActive {
@@ -113,4 +127,25 @@ func (p *Panel) tenancyMeta(ctx context.Context) *TenancyMeta {
 		Tenants: slices.Clone(tenants),
 		Active:  TenantID(ctx),
 	}
+}
+
+// chooseTenant keeps the tenant the visitor chose in the session, if they may see it. Roles belong to a tenant,
+// so a role's preview ends with it.
+func (p *Panel) chooseTenant(r *web.Request) *web.Response {
+	if p.tenancy == nil {
+		return web.Abort(404)
+	}
+	var body struct {
+		Tenant string `json:"tenant"`
+	}
+	if err := r.BindInto(&body); err != nil {
+		return web.Fail(err)
+	}
+	tenants, _ := r.Value(tenantsListKey{}).([]Tenant)
+	if body.Tenant == "" || !slices.ContainsFunc(tenants, func(t Tenant) bool { return t.ID == body.Tenant }) {
+		return web.JSON(map[string]any{"message": "You do not have access to this tenant."}).WithStatus(403)
+	}
+	r.Session().Put(tenantKeyInSession, body.Tenant)
+	r.Session().Forget(previewKey)
+	return web.JSON(map[string]any{"tenant": body.Tenant})
 }

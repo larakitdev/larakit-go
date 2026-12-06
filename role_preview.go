@@ -17,8 +17,8 @@ func (p *Panel) previewing(r *web.Request, api bool) string {
 	if as := r.Header.Get(previewHeader); api && as != "" {
 		return as
 	}
-	if r.URL.Path == p.Path+"/preview" || !r.HasSession() {
-		// Starting or ending a preview is not a change the preview would refuse.
+	if r.URL.Path == p.Path+"/preview" || r.URL.Path == p.Path+"/tenant" || !r.HasSession() {
+		// Starting or ending a preview, or choosing a tenant (which ends it), is not a change the preview would refuse.
 		return ""
 	}
 	as, _ := r.Session().Get(previewKey).(string)
