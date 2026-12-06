@@ -460,12 +460,9 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 				urls[file] = asset(r, "larakit-"+m.ID, file)
 			}
 		}
-		entry := map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)}
+		entry := map[string]any{"id": m.ID, "name": m.Name, "version": m.Version, "ui": m.UI != "", "script": urls[m.Script], "style": urls[m.Style], "replaces": append([]string{}, m.Replaces...), "bars": append([]string{}, m.Bars...)}
 		if len(m.Hooks) > 0 {
 			entry["hooks"] = append([]string{}, m.Hooks...)
-		}
-		if m.Npm != "" {
-			entry["npm"] = m.Npm
 		}
 		plugins = append(plugins, entry)
 	}
