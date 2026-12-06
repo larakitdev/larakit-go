@@ -87,7 +87,8 @@ func checkSummaries(col Column, leaf reflect.Type) error {
 		seen[s.Type] = true
 		switch s.Type {
 		case "sum", "avg":
-			if !isNumericType(leaf) {
+			// A value of a map, such as JSON gave, may hold anything: what isn't a number is left out.
+			if !isNumericType(leaf) && leaf.Kind() != reflect.Interface {
 				errs = append(errs, bad(fmt.Sprintf("%s summary requires a numeric column", s.Type)))
 			}
 		case "min", "max", "count":

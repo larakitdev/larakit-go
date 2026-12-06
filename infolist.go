@@ -255,6 +255,12 @@ func (e Entry) checkLook() error {
 			errs = append(errs, fail(fmt.Sprintf("there is no color %q", c)))
 		}
 	}
+	if l.Color != "" && e.Type != "badge" && e.Type != "icon" {
+		errs = append(errs, fail("only a badge or icon entry has a tone"))
+	}
+	if l.Bulleted && e.Type != "text" && e.Type != "badge" {
+		errs = append(errs, fail("only a text or badge entry can be bulleted"))
+	}
 	if l.Color != "" && !slices.Contains(tones, l.Color) {
 		errs = append(errs, fail(fmt.Sprintf("there is no color %q", l.Color)))
 	}
@@ -264,8 +270,8 @@ func (e Entry) checkLook() error {
 	if l.Span < -1 || l.Span > 12 || l.Columns < 0 || l.Columns > 12 {
 		errs = append(errs, fail("there are from 1 to 12 columns"))
 	}
-	if len(l.Icons) > 0 && e.Type != "boolean" && e.Type != "icon" {
-		errs = append(errs, fail("only a boolean or icon entry has icons"))
+	if len(l.Icons) > 0 && e.Type != "boolean" {
+		errs = append(errs, fail("only a boolean entry has a true or false icon"))
 	}
 	if len(l.Fields) > 0 && e.Type != "repeatable" {
 		errs = append(errs, fail("only a repeatable entry has sub-entries"))
@@ -280,10 +286,12 @@ func (e Entry) checkLook() error {
 				errs = append(errs, fail("repeatable entries must have unique non-empty keys"))
 			}
 			seen[sub.Key] = true
+		}
+		for _, sub := range l.Fields {
 			if sub.Type == "repeatable" {
 				errs = append(errs, fail("repeatable entry cannot contain a nested repeatable entry"))
 			}
-			errs = append(errs, sub.checkLook())
+			errs = append(errs, sub.checkLook(), checkConditions(sub.Key, seen, sub.Visible))
 		}
 	}
 	return errors.Join(errs...)
