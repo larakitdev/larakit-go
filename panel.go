@@ -69,7 +69,9 @@ type Panel struct {
 	CSP string
 	// Parts draws parts of the layout with the application's own React components, such as
 	// {"brand": "PanelBrand"} for resources/js/larakit/components/PanelBrand.tsx. The parts are [LayoutParts].
-	// The component gets what Larakit's own drawing gets, with that drawing as Default. larakit:doctor checks
+	// The component gets what Larakit's own drawing gets, typed by @larakit/react (BrandProps, TableProps, … one
+	// for each part, in LayoutPartProps), with data, partKey and that drawing as Default. An item's own Component
+	// comes before the cell, field and section parts, which get the item's Props as data. larakit:doctor checks
 	// that the files are there.
 	Parts   map[string]string
 	Screens []Screen
