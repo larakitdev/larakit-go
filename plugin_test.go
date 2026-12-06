@@ -23,13 +23,19 @@ func star() *larakit.Plugin {
 func changed(t *testing.T, key string, value any) *larakit.Plugin {
 	t.Helper()
 	p := star()
+	p.Manifest = changedIn(t, p.Manifest, key, value)
+	return p
+}
+
+func changedIn(t *testing.T, manifest []byte, key string, value any) []byte {
+	t.Helper()
 	m := map[string]any{}
-	if err := json.Unmarshal(p.Manifest, &m); err != nil {
+	if err := json.Unmarshal(manifest, &m); err != nil {
 		t.Fatal(err)
 	}
 	m[key] = value
-	p.Manifest, _ = json.Marshal(m)
-	return p
+	out, _ := json.Marshal(m)
+	return out
 }
 
 func replacing(id string) *larakit.Plugin {
@@ -66,7 +72,9 @@ func TestPluginsAreChecked(t *testing.T) {
 		"language":   {Plugins: []*larakit.Plugin{changed(t, "languages", []string{"rust"})}},
 		"file":       {Plugins: []*larakit.Plugin{changed(t, "script", "gone.js")}},
 		"path":       {Plugins: []*larakit.Plugin{changed(t, "script", "../plugin.js")}},
-		"no script":  {Plugins: []*larakit.Plugin{changed(t, "script", "")}},
+		"no package": {Plugins: []*larakit.Plugin{with(changed(t, "script", ""), func(p *larakit.Plugin) { p.Manifest = changedIn(t, p.Manifest, "npm", "") })}},
+		"npm name":   {Plugins: []*larakit.Plugin{changed(t, "npm", "Stars Plugin")}},
+		"npm scope":  {Plugins: []*larakit.Plugin{changed(t, "npm", "@/stars")}},
 		"component":  {Plugins: []*larakit.Plugin{changed(t, "columns", []string{"a/b"})}},
 		"no files":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = nil })}},
 		"folder":     {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = fstest.MapFS{"plugin.js/x": {}, "plugin.css": {}} })}},
@@ -76,7 +84,8 @@ func TestPluginsAreChecked(t *testing.T) {
 		})}},
 		"unknown part":    {Plugins: []*larakit.Plugin{changed(t, "replaces", []string{"footer"})}},
 		"part twice":      {Plugins: []*larakit.Plugin{changed(t, "replaces", []string{"nav", "nav"})}},
-		"both replace":    {Plugins: []*larakit.Plugin{replacing("a"), replacing("b")}},
+		"hook twice":      {Plugins: []*larakit.Plugin{changed(t, "hooks", []string{"topbar.end", "topbar.end"})}},
+		"hook, no code":   {Plugins: []*larakit.Plugin{{Manifest: []byte(`{"id":"x","name":"x","version":"1","protocol":1,"languages":["go"],"hooks":["topbar.end"]}`)}}},
 		"part, no code":   {Plugins: []*larakit.Plugin{{Manifest: []byte(`{"id":"x","name":"x","version":"1","protocol":1,"languages":["go"],"replaces":["nav"]}`)}}},
 		"page not listed": {Plugins: []*larakit.Plugin{changed(t, "pages", []string{})}},
 		"page name":       {Plugins: []*larakit.Plugin{changed(t, "pages", []string{"ratings", "a/b"})}},
@@ -125,6 +134,23 @@ func TestPluginsAreChecked(t *testing.T) {
 		if err := panel.Register(nil); err == nil || !strings.HasPrefix(err.Error(), "larakit: ") {
 			t.Errorf("%s: got %v", name, err)
 		}
+	}
+}
+
+// Plugins may replace the same part: the application's larakit({ plugins }) says which one draws it. A plugin that
+// draws with its npm package needs no files.
+func TestPluginsReplaceAPartTogether(t *testing.T) {
+	npm := func(id string) *larakit.Plugin {
+		return &larakit.Plugin{Manifest: []byte(`{"id":"` + id + `","name":"x","version":"1","protocol":1,"languages":["go"],"npm":"@acme/` + id + `","replaces":["nav"],"hooks":["topbar.end"]}`)}
+	}
+	for name, plugins := range map[string][]*larakit.Plugin{"embedded": {replacing("a"), replacing("b")}, "npm": {npm("a"), npm("b")}} {
+		panel := larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Plugins: plugins}
+		if err := panel.Check(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := npm("a").Check(); err != nil {
+		t.Error(err)
 	}
 }
 
