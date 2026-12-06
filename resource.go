@@ -73,6 +73,8 @@ type tableLook struct {
 	IconActions   bool          `json:"iconActions,omitzero"`
 	TextButtons   bool          `json:"textButtons,omitzero"`
 	Poll          int           `json:"poll,omitzero"`
+	Group         string        `json:"defaultGroup,omitzero"`
+	GroupDir      string        `json:"defaultGroupDir,omitzero"`
 	Empty         string        `json:"empty,omitzero"`
 	Description   string        `json:"emptyDescription,omitzero"`
 	View          *Button       `json:"viewButton,omitempty"`
@@ -676,7 +678,7 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	out := map[string]any{
 		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx), "view": s.viewable,
 		"columns": append([]Column{}, s.columns...), "fields": s.formFields(ctx), "form": s.formLayout(), "actions": actions,
-		"filters": filters, "bulk": bulk, "headerActions": s.headerInfo(ctx), "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.table,
+		"filters": filters, "bulk": bulk, "headerActions": s.headerInfo(ctx), "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.look(),
 	}
 	if s.global {
 		out["globalSearch"] = true
@@ -710,6 +712,15 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 }
 
 func (s *Resource[T]) key() string { return s.name }
+
+// look is how the table looks, with the grouping it opens with.
+func (s *Resource[T]) look() tableLook {
+	look := s.table
+	if len(s.groups) > 0 && s.defaultGroup != "" {
+		look.Group, look.GroupDir = s.defaultGroup, cmp.Or(s.defaultGroupDir, "asc")
+	}
+	return look
+}
 
 // pagesOfRecord are the pages each record has, such as /admin/posts/7/history.
 func (s *Resource[T]) pagesOfRecord() []*Page { return s.pages }

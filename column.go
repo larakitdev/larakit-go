@@ -196,12 +196,15 @@ func (c Column) Summarize(s ...Summary) Column {
 	return c
 }
 
-func (c *Column) prepare(t reflect.Type) (err error) {
-	if c.path, err = resolve(t, c.Key); err != nil {
+func (c *Column) prepare(t reflect.Type) error { return c.prepareWith(t, resolve) }
+
+// prepareWith is prepare with the function that finds the column's key on t.
+func (c *Column) prepareWith(t reflect.Type, find func(reflect.Type, string) (path, error)) (err error) {
+	if c.path, err = find(t, c.Key); err != nil {
 		return err
 	}
 	if c.below != "" {
-		if c.under, err = resolve(t, c.below); err != nil {
+		if c.under, err = find(t, c.below); err != nil {
 			return err
 		}
 	}

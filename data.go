@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/larakitdev/larakit-go/action"
 	"go.laravel.com/routing"
@@ -28,6 +30,12 @@ type DataScreen[Row any] struct {
 	actions     []action.Action[Row]
 	headers     []action.Action[None]
 	tabs        []TableTab[Row]
+	groups      []GroupBy
+	groupPaths  map[string]path
+	defGroup    string
+	groupDir    string
+	groupDirErr error
+	global      bool
 	view        func(ctx context.Context) bool
 	gate        gate
 	sort        string
@@ -36,7 +44,9 @@ type DataScreen[Row any] struct {
 	table       tableLook
 }
 
-// Data starts a custom table screen backed by load instead of a database model.
+// Data starts a custom table screen backed by load instead of a database model. Row is a struct,
+// whose keys are its fields as on a model, or a map with string keys, such as map[string]any
+// from JSON, whose keys are its keys; a dot goes into a struct or a map inside it.
 func Data[Row any](name, label string, load func(ctx context.Context) ([]Row, error)) *DataScreen[Row] {
 	return &DataScreen[Row]{name: name, label: label, load: load}
 }
@@ -76,6 +86,33 @@ func (d *DataScreen[Row]) Tabs(tabs ...TableTab[Row]) *DataScreen[Row] {
 	d.tabs = slices.Clone(tabs)
 	return d
 }
+
+// Groups lets users group the rows by a key, as on a resource.
+func (d *DataScreen[Row]) Groups(groups ...GroupBy) *DataScreen[Row] {
+	d.groups = slices.Clone(groups)
+	return d
+}
+
+// DefaultGroup sets the group the table opens with and its direction, "asc" (the default) or "desc".
+func (d *DataScreen[Row]) DefaultGroup(key string, dir ...string) *DataScreen[Row] {
+	d.defGroup, d.groupDir, d.groupDirErr = key, "", nil
+	if len(dir) > 0 {
+		d.groupDir = dir[0]
+	}
+	if len(dir) > 1 {
+		d.groupDirErr = fmt.Errorf("larakit: %s: DefaultGroup takes at most one direction", d.name)
+	}
+	return d
+}
+
+// Poll loads the table again every so often. The smallest interval is one second.
+func (d *DataScreen[Row]) Poll(every time.Duration) *DataScreen[Row] {
+	d.table.Poll = max(1, int(every.Seconds()))
+	return d
+}
+
+// GloballySearchable shows the screen's rows in the panel's search. It needs a searchable column.
+func (d *DataScreen[Row]) GloballySearchable() *DataScreen[Row] { d.global = true; return d }
 
 // Exportable enables CSV export for the table.
 func (d *DataScreen[Row]) Exportable() *DataScreen[Row] { d.table.Exportable = true; return d }
@@ -161,12 +198,17 @@ func (d *DataScreen[Row]) prepare() error {
 		errs = append(errs, fmt.Errorf("larakit: data screen %s needs a load function", d.name))
 	}
 	t := reflect.TypeFor[Row]()
-	if p, err := resolve(t, "id"); err == nil {
+	if p, err := resolveRow(t, "id"); err == nil {
 		d.idPath = &p
 	}
 	for i := range d.columns {
-		errs = append(errs, d.columns[i].prepare(t))
+		errs = append(errs, checkCustom("column "+d.columns[i].Key, d.columns[i].Comp, d.columns[i].PartName))
+		errs = append(errs, d.columns[i].prepareWith(t, resolveRow))
 	}
+	if d.global && !slices.ContainsFunc(d.columns, func(c Column) bool { return c.CanSearch }) {
+		errs = append(errs, fmt.Errorf("larakit: %s is globally searchable, so it needs a searchable column", d.name))
+	}
+	errs = append(errs, d.checkGroups(t))
 	names := map[string]bool{}
 	for _, a := range d.actions {
 		if !a.Valid() || names[a.Name()] {
@@ -201,6 +243,33 @@ func (d *DataScreen[Row]) prepare() error {
 	return errors.Join(errs...)
 }
 
+// checkGroups checks the groups as a resource does, finding their keys on the row.
+func (d *DataScreen[Row]) checkGroups(t reflect.Type) error {
+	errs := []error{d.groupDirErr}
+	d.groupPaths = make(map[string]path, len(d.groups))
+	for _, g := range d.groups {
+		if _, taken := d.groupPaths[g.Key]; g.Key == "" || g.Label == "" || taken {
+			errs = append(errs, fmt.Errorf("larakit: group %q of %s needs a unique key and a label", g.Key, d.name))
+			continue
+		}
+		p, err := resolveRow(t, g.Key)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("larakit: group %q of %s: %w", g.Key, d.name, err))
+			continue
+		}
+		d.groupPaths[g.Key] = p
+	}
+	if d.defGroup != "" {
+		if !slices.ContainsFunc(d.groups, func(g GroupBy) bool { return g.Key == d.defGroup }) {
+			errs = append(errs, fmt.Errorf("larakit: %s: default group %q is not in Groups", d.name, d.defGroup))
+		}
+		if d.groupDir != "" && d.groupDir != "asc" && d.groupDir != "desc" {
+			errs = append(errs, fmt.Errorf("larakit: %s: default group direction %q must be asc or desc", d.name, d.groupDir))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (d *DataScreen[Row]) check(types map[string]bool) error {
 	var errs []error
 	for _, c := range d.columns {
@@ -218,12 +287,12 @@ func (d *DataScreen[Row]) check(types map[string]bool) error {
 func (d *DataScreen[Row]) define(ctx context.Context) map[string]any {
 	actions := make([]action.Info, 0, len(d.actions))
 	for _, a := range d.actions {
-		actions = append(actions, a.Info)
+		actions = append(actions, said(ctx, a.Info))
 	}
 	headers := make([]action.Info, 0, len(d.headers))
 	for _, a := range d.headers {
 		if d.gate.allows(ctx, d.name+".action."+a.Name()) && a.Allowed(ctx, &None{}) {
-			headers = append(headers, a.Info)
+			headers = append(headers, said(ctx, a.Info))
 		}
 	}
 	out := map[string]any{
@@ -232,16 +301,68 @@ func (d *DataScreen[Row]) define(ctx context.Context) map[string]any {
 		"columns": append([]Column{}, d.columns...),
 		"fields":  []Field{}, "form": map[string]any{"fields": []Field{}, "items": []any{}, "columns": 1},
 		"actions": actions, "filters": []Field{}, "bulk": []action.Info{},
-		"headerActions": headers, "sort": d.sort, "perPage": d.size, "perPages": d.sizes, "table": d.table,
+		"headerActions": headers, "sort": d.sort, "perPage": d.size, "perPages": d.sizes, "table": d.look(),
+	}
+	if d.global {
+		out["globalSearch"] = true
 	}
 	if len(d.tabs) > 0 {
 		out["tabs"] = d.tabs
 	}
+	if len(d.groups) > 0 {
+		out["groups"] = d.groups
+		if d.defGroup != "" {
+			out["defaultGroup"] = d.defGroup
+			out["defaultGroupDir"] = cmp.Or(d.groupDir, "asc")
+		}
+	}
 	return out
 }
 
-func (d *DataScreen[Row]) lookup(*web.Request, string) (map[string]any, error) { return nil, nil }
-func (d *DataScreen[Row]) badge(context.Context) (int, error)                  { return 0, nil }
+// look is how the table looks, with the grouping it opens with.
+func (d *DataScreen[Row]) look() tableLook {
+	look := d.table
+	if len(d.groups) > 0 && d.defGroup != "" {
+		look.Group, look.GroupDir = d.defGroup, cmp.Or(d.groupDir, "asc")
+	}
+	return look
+}
+
+// lookup finds a few rows for the panel's search, in the order load gives them. It is nil when
+// the screen is not searched or the visitor may not see it.
+func (d *DataScreen[Row]) lookup(r *web.Request, text string) (map[string]any, error) {
+	if !d.global || !d.visible(r) {
+		return nil, nil
+	}
+	rows, err := d.load(r)
+	if err != nil {
+		return nil, err
+	}
+	needle := strings.ToLower(text)
+	results := []map[string]any{}
+	for i := range rows {
+		if len(results) == found {
+			break
+		}
+		if !d.matches(&rows[i], needle) {
+			continue
+		}
+		rowID := d.rowID(&rows[i], i)
+		var said []string
+		for _, c := range d.columns {
+			if v := c.path.read(&rows[i]); c.CanSearch && v != nil && fmt.Sprint(v) != "" {
+				said = append(said, fmt.Sprint(v))
+			}
+		}
+		if len(said) == 0 {
+			said = []string{"#" + rowID}
+		}
+		results = append(results, map[string]any{"id": rowID, "title": said[0], "details": said[1:]})
+	}
+	return map[string]any{"screen": d.name, "label": d.label, "results": results}, nil
+}
+
+func (d *DataScreen[Row]) badge(context.Context) (int, error) { return 0, nil }
 
 func (d *DataScreen[Row]) routes(route *routing.Router, prefix string) {
 	base := prefix + "/api/" + d.name
@@ -284,50 +405,64 @@ func (d *DataScreen[Row]) loadSearched(r *web.Request) ([]indexedRow[Row], *web.
 		return nil, web.Fail(err)
 	}
 	searchText := strings.ToLower(r.URL.Query().Get("search"))
-	hasSearchCol := slices.ContainsFunc(d.columns, func(c Column) bool { return c.CanSearch })
 	out := make([]indexedRow[Row], 0, len(rows))
 	for i := range rows {
-		rowID := d.rowID(&rows[i], i)
-		if searchText != "" {
-			if !hasSearchCol {
-				continue
-			}
-			matched := false
-			for _, c := range d.columns {
-				if !c.CanSearch {
-					continue
-				}
-				if v := c.path.read(&rows[i]); v != nil && strings.Contains(strings.ToLower(fmt.Sprint(v)), searchText) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
+		if searchText != "" && !d.matches(&rows[i], searchText) {
+			continue
 		}
-		out = append(out, indexedRow[Row]{id: rowID, row: rows[i]})
+		out = append(out, indexedRow[Row]{id: d.rowID(&rows[i], i), row: rows[i]})
 	}
 	return out, nil
 }
 
-func (d *DataScreen[Row]) sortRows(rows []indexedRow[Row], sortParam string) *web.Response {
-	sort := cmp.Or(sortParam, d.sort)
-	if sort == "" {
+// matches tells whether a searchable column of row holds needle, which is in lower case.
+func (d *DataScreen[Row]) matches(row *Row, needle string) bool {
+	return slices.ContainsFunc(d.columns, func(c Column) bool {
+		v := c.path.read(row)
+		return c.CanSearch && v != nil && strings.Contains(strings.ToLower(fmt.Sprint(v)), needle)
+	})
+}
+
+// sortRows puts the rows in the order of the group, as a resource does, then of the sort.
+func (d *DataScreen[Row]) sortRows(rows []indexedRow[Row], q url.Values) *web.Response {
+	type by struct {
+		p    path
+		desc bool
+	}
+	var order []by
+	if key := cmp.Or(q.Get("group"), d.defGroup); len(d.groups) > 0 && key != "" {
+		p, ok := d.groupPaths[key]
+		if !ok {
+			return web.Invalid("group", "There is no such group.")
+		}
+		dir := cmp.Or(q.Get("groupDir"), d.groupDir, "asc")
+		if dir != "asc" && dir != "desc" {
+			return web.Invalid("groupDir", "Direction must be asc or desc.")
+		}
+		order = append(order, by{p, dir == "desc"})
+	}
+	if sort := cmp.Or(q.Get("sort"), d.sort); sort != "" {
+		key, desc := strings.CutPrefix(sort, "-")
+		i := slices.IndexFunc(d.columns, func(c Column) bool { return c.CanSort && c.Key == key })
+		if i < 0 {
+			return web.Invalid("sort", "This column can't be sorted.")
+		}
+		order = append(order, by{d.columns[i].path, desc})
+	}
+	if len(order) == 0 {
 		return nil
 	}
-	key, desc := strings.CutPrefix(sort, "-")
-	i := slices.IndexFunc(d.columns, func(c Column) bool { return c.CanSort && c.Key == key })
-	if i < 0 {
-		return web.Invalid("sort", "This column can't be sorted.")
-	}
-	p := d.columns[i].path
 	slices.SortStableFunc(rows, func(a, b indexedRow[Row]) int {
-		c := compareAny(p.read(&a.row), p.read(&b.row))
-		if desc {
-			return -c
+		for _, o := range order {
+			c := compareAny(o.p.read(&a.row), o.p.read(&b.row))
+			if o.desc {
+				c = -c
+			}
+			if c != 0 {
+				return c
+			}
 		}
-		return c
+		return 0
 	})
 	return nil
 }
@@ -402,7 +537,7 @@ func (d *DataScreen[Row]) index(r *web.Request) *web.Response {
 		}
 		summaries = computeRowSummaries(d.columns, raw)
 	}
-	if bad := d.sortRows(filtered, q.Get("sort")); bad != nil {
+	if bad := d.sortRows(filtered, q); bad != nil {
 		return bad
 	}
 	total := len(filtered)
@@ -424,6 +559,10 @@ func (d *DataScreen[Row]) index(r *web.Request) *web.Response {
 	}
 	if len(summaries) > 0 {
 		out["summaries"] = summaries
+	}
+	// sortRows has checked the group, which the answer names as a resource's does.
+	if key := cmp.Or(q.Get("group"), d.defGroup); len(d.groups) > 0 && key != "" {
+		out["group"] = map[string]any{"key": key, "dir": cmp.Or(q.Get("groupDir"), d.groupDir, "asc")}
 	}
 	return web.JSON(out)
 }
@@ -467,7 +606,7 @@ func (d *DataScreen[Row]) export(r *web.Request) *web.Response {
 	if len(filtered) > bulkLimit {
 		return web.Invalid("ids", "These are more than 5000 records. Filter them first.")
 	}
-	if bad := d.sortRows(filtered, q.Get("sort")); bad != nil {
+	if bad := d.sortRows(filtered, q); bad != nil {
 		return bad
 	}
 	items := make([]Row, len(filtered))
