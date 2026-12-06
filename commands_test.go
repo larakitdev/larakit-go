@@ -28,6 +28,14 @@ func TestMakeUserTakesFlags(t *testing.T) {
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "di@example.com", "password": "long-enough"}).AssertOK()
 }
 
+func TestMakeUserTakesThePasswordFromTheEnvironment(t *testing.T) {
+	// larakit install hands the password over this way: a flag shows in the process list.
+	t.Setenv("LARAKIT_USER_PASSWORD", "from-the-env")
+	c, _ := authClient(t, nil)
+	c.Command("larakit:user --name Di --email di@example.com").AssertSuccessful()
+	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "di@example.com", "password": "from-the-env"}).AssertOK()
+}
+
 func TestMakeUserChecksTheAnswers(t *testing.T) {
 	c, _ := authClient(t, nil)
 	c.Command("larakit:user --name Ada --email ada@example.com --password long-enough").
