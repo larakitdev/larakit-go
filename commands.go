@@ -318,7 +318,7 @@ func pluginCopies(p *Panel, root string) []finding {
 		at := "resources/js/larakit/plugins/" + m.ID
 		raw, err := os.ReadFile(filepath.Join(copies, m.ID, "larakit.json"))
 		if err != nil {
-			out = append(out, finding{1, fmt.Sprintf("The plugin %s has no copy of its ui at %s. Copy its ui folder there, with its larakit.json beside it.", m.Name, at)})
+			out = append(out, finding{1, fmt.Sprintf("The plugin %s has no copy of its ui at %s. Copy its ui folder there, with its larakit.json beside it: npx larakit plugin update %s", m.Name, at, m.ID)})
 			continue
 		}
 		var copied struct {
@@ -326,11 +326,11 @@ func pluginCopies(p *Panel, root string) []finding {
 			Version string `json:"version"`
 		}
 		if json.Unmarshal(raw, &copied) != nil || copied.ID != m.ID {
-			out = append(out, finding{1, fmt.Sprintf("%s/larakit.json is not the plugin %s's. Copy its ui folder there again, with its larakit.json beside it.", at, m.Name)})
+			out = append(out, finding{1, fmt.Sprintf("%s/larakit.json is not the plugin %s's. Copy its ui folder there again, with its larakit.json beside it: npx larakit plugin update %s --force", at, m.Name, m.ID)})
 			continue
 		}
 		if copied.Version != m.Version {
-			out = append(out, finding{1, fmt.Sprintf("The copy of the plugin %s's ui at %s is version %s, the plugin is %s. Copy its ui folder there again.", m.Name, at, copied.Version, m.Version)})
+			out = append(out, finding{1, fmt.Sprintf("The copy of the plugin %s's ui at %s is version %s, the plugin is %s. Copy its ui folder there again: npx larakit plugin update %s", m.Name, at, copied.Version, m.Version, m.ID)})
 		}
 		imported := regexp.MustCompile(`larakit/plugins/` + regexp.QuoteMeta(m.ID) + `(/index(\.[jt]sx?)?)?['"]`)
 		if !slices.ContainsFunc(sources, imported.MatchString) {
