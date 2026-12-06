@@ -24,8 +24,7 @@ func Ask[T, In any](name, label string, run func(ctx context.Context, m *T, in I
 		if !ok {
 			return "", errors.New("larakit: an action with a form runs only for a request")
 		}
-		cleanRichInput(r, fields)
-		in, err := r.Validate[In]()
+		in, err := validated[In](r, fields)
 		if err != nil {
 			return "", err
 		}

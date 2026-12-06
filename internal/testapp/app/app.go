@@ -347,13 +347,24 @@ func history() *larakit.Page {
 
 // SettingsInput is the form of the settings page.
 type SettingsInput struct {
-	Name  string `json:"name"`
-	Open  bool   `json:"open"`
-	About string `json:"about"`
+	Name  string      `json:"name"`
+	Open  bool        `json:"open"`
+	About string      `json:"about"`
+	Links []LinkInput `json:"links"`
 }
 
 func (f *SettingsInput) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(50)))
+}
+
+// LinkInput is a row of the settings page's links. Its error names it by the field's label.
+type LinkInput struct {
+	Title   string `json:"title"`
+	Address string `json:"address"`
+}
+
+func (f *LinkInput) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Title, rule.Required))
 }
 
 // The settings are kept in memory: the test application has no table for them.
@@ -382,6 +393,7 @@ func settings() *larakit.Page {
 				larakit.Toggle("open", "Open"),
 			).Columns(2),
 			larakit.RichEditor("about", "About"),
+			larakit.Repeater("links", "Links", larakit.TextInput("title", "Link text").Required(), larakit.TextInput("address", "Address")),
 		))
 }
 
