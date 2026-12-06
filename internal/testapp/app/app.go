@@ -667,7 +667,7 @@ func notifications() *larakit.Notifications {
 	start := time.Now()
 	var lock sync.Mutex
 	list := []larakit.Notification{
-		{ID: "2", Title: "Post 30 was published", Body: "Linus published it.", Icon: "check", Color: "success", Href: "#/posts", At: start},
+		{ID: "2", Title: "Post 30 was published", Body: "Linus published it.", Icon: "check", Color: "success", Href: "/admin/posts", At: start},
 		{ID: "1", Title: "Welcome to Larakit", Icon: "star", At: start.Add(-24 * time.Hour), Read: true},
 	}
 	return &larakit.Notifications{

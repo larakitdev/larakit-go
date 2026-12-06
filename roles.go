@@ -226,6 +226,20 @@ func ListRoles(ctx context.Context) ([]Role, error) {
 	return out, nil
 }
 
+// GetRole returns one role and its permissions for the active tenant (or global scope), or nil when there is none.
+func GetRole(ctx context.Context, name string) (*Role, error) {
+	all, err := ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if all[i].Name == name {
+			return &all[i], nil
+		}
+	}
+	return nil, nil
+}
+
 type roleRow struct {
 	ID     int64   `db:"id"`
 	Name   string  `db:"name"`

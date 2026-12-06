@@ -16,7 +16,7 @@ func Record[T any](ctx context.Context) *T {
 	return m
 }
 
-// RecordPages gives each record pages of its own, such as its history: #/posts/7/history.
+// RecordPages gives each record pages of its own, such as its history: /admin/posts/7/history.
 // [NewPage] creates them, with widgets and buttons, which read the record with [Record].
 // They are in the ⋮ menu of each row. Their permissions are {screen}.page.{name} and
 // {screen}.page.{name}.action.{action}.

@@ -252,7 +252,8 @@ func (f Field) Creating[In any](save func(ctx context.Context, in In) (Choice, e
 	return f
 }
 
-// AllowCreating decides who may add an option. The default is everyone in the panel.
+// AllowCreating decides who may add an option. Only someone who may fill in the field, on the create or the edit
+// form, can ever add one; the default lets all of them.
 func (f Field) AllowCreating(allow func(ctx context.Context) bool) Field {
 	n := f.Choosing.New.copy()
 	n.allow = allow

@@ -467,7 +467,7 @@ func (p *Panel) userMenu(r *web.Request, logoutLabel string) []map[string]any {
 	menu := defineLinks(r, p.UserMenu)
 	a := p.pages()
 	if a != nil && !a.noProfile {
-		menu = append([]map[string]any{{"label": say(r, "auth.profile"), "href": "#/profile", "icon": "user"}}, menu...)
+		menu = append([]map[string]any{{"label": say(r, "auth.profile"), "href": p.Path + "/profile", "icon": "user"}}, menu...)
 	}
 	logout := ""
 	if a != nil {

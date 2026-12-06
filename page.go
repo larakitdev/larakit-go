@@ -33,7 +33,7 @@ type Page struct {
 	calls       []action.Action[None]
 }
 
-// NewPage creates a page. Its address is #/{name}, or #/{plugin}/{name} for a plugin's page,
+// NewPage creates a page. Its address is {panel}/{name}, or {panel}/{plugin}/{name} for a plugin's page,
 // whose name is in pages of the plugin's larakit.json.
 func NewPage(name, label string) *Page {
 	return &Page{name: name, label: label}

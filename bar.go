@@ -35,7 +35,8 @@ type Visitor struct {
 // Link is a button in the topbar or a line in the user menu.
 type Link struct {
 	Label string `json:"label"`
-	// Href is a path such as "/profile", a panel address such as "#/posts", or starts with https://.
+	// Href is a path on this site, such as "/admin/posts", or starts with https://. An address of the 0.4 panel such
+	// as "#/posts" still works: the panel sends it on to its page.
 	Href string `json:"href"`
 	Icon string `json:"icon"`
 	// Post sends a POST request, such as for logging out. Href must then be a path on this site.
@@ -58,7 +59,7 @@ type Link struct {
 
 func checkLinkSpec(kind, label, href string, post bool, color, variant, size, badgeColor, icon string, icons map[string]bool) error {
 	if label == "" || !goodHref.MatchString(href) {
-		return fmt.Errorf("larakit: the %s %q needs a label, and an address that starts with /, #/ or https://", kind, label)
+		return fmt.Errorf("larakit: the %s %q needs a label, and an address that starts with / or https://", kind, label)
 	}
 	if post && href[0] != '/' {
 		return fmt.Errorf("larakit: the %s %q can only post to a path on this site", kind, label)

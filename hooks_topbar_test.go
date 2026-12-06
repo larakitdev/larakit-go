@@ -272,7 +272,7 @@ func TestRenderHooksBuildersPermissionsAndExecution(t *testing.T) {
 			larakit.HookBanner("Maintenance").Description("Window at 02:00 UTC").Icon("warning").Color("warning"),
 		)
 		p.RenderHook("table.toolbar.start",
-			larakit.HookBadge("Beta").Icon("star").Color("purple").Href("#/posts"),
+			larakit.HookBadge("Beta").Icon("star").Color("purple").Href("/admin/posts"),
 		)
 		p.RenderHook("sidebar.footer",
 			larakit.HookText("v1.0.0").Icon("code").Color("gray"),
@@ -316,7 +316,7 @@ func TestRenderHooksBuildersPermissionsAndExecution(t *testing.T) {
 	if dig(body, "hooks.content.start.0.type") != "banner" || dig(body, "hooks.content.start.0.title") != "Maintenance" || dig(body, "hooks.content.start.0.description") != "Window at 02:00 UTC" {
 		t.Fatalf("unexpected banner hook: %v", dig(body, "hooks.content.start"))
 	}
-	if dig(body, "hooks.table.toolbar.start.0.type") != "badge" || dig(body, "hooks.table.toolbar.start.0.href") != "#/posts" {
+	if dig(body, "hooks.table.toolbar.start.0.type") != "badge" || dig(body, "hooks.table.toolbar.start.0.href") != "/admin/posts" {
 		t.Fatalf("unexpected badge hook: %v", dig(body, "hooks.table.toolbar.start"))
 	}
 	if dig(body, "hooks.sidebar.footer.0.type") != "text" || dig(body, "hooks.sidebar.footer.0.text") != "v1.0.0" {

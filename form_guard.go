@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"slices"
 	"time"
 
@@ -120,6 +121,7 @@ func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (
 	if err != nil {
 		return nil, err
 	}
+	parent, _ := r.Context().Value(parentInputKey{}).(map[string]any)
 	stranger := false
 	for key := range raw {
 		if !slices.ContainsFunc(all, func(f Field) bool { return f.Key == key }) {
@@ -127,7 +129,7 @@ func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (
 			stranger = true
 		}
 	}
-	if len(fields) == 0 && !stranger {
+	if len(fields) == 0 && !stranger && parent == nil {
 		return r, nil
 	}
 	// Middleware may have changed texts, such as by trimming them. Numbers stay exactly as sent.
@@ -149,6 +151,8 @@ func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (
 			body[f.Key] = v
 		}
 	}
+	// A relation manager's page names the parent, whatever the visitor sent.
+	maps.Copy(body, parent)
 	out, err := json.Marshal(body)
 	if err != nil {
 		return nil, err

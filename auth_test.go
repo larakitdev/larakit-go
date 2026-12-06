@@ -138,6 +138,8 @@ func TestAPasswordIsResetByEmail(t *testing.T) {
 		AssertStatus(http.StatusUnprocessableEntity)
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertStatus(http.StatusUnprocessableEntity)
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "new-password"}).AssertOK()
+	// The user menu opens the profile at its address.
+	c.GetJSON("/admin/api/panel").AssertOK().AssertJSONPath("userMenu.0.href", "/admin/profile")
 	// An unknown email gets the same answer, and no email.
 	c.PostJSON("/admin/api/auth/forgot", map[string]any{"email": "nobody@example.com"}).AssertOK()
 	if n := len(resetEmails(mails)); n != 1 {

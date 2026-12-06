@@ -789,3 +789,66 @@ func TestRelationManagerScopeAndPrepareSetParent(t *testing.T) {
 		t.Fatalf("PrepareSetParent did not run as expected: %+v", created)
 	}
 }
+
+// ItemOfAnOrder is a child's input type that needs the parent's key, as the child's own form often does.
+type ItemOfAnOrder struct {
+	OrderID  int64  `json:"order_id"`
+	SKU      string `json:"sku"`
+	Quantity int64  `json:"quantity"`
+}
+
+func (f *ItemOfAnOrder) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.OrderID, rule.Required),
+		rule.Field(&f.SKU, rule.Required),
+	)
+}
+
+// The child's form gets the parent's key from the page, before its rules run, and the parent is at hand.
+func TestRelationManagerFormsGetTheParent(t *testing.T) {
+	var seen string
+	items := larakit.For[OrderItem]("order-items", "Order Items").
+		Columns(larakit.Text("sku", "SKU")).
+		Form(func(in ItemOfAnOrder, m *OrderItem) {
+			m.OrderID, m.SKU, m.Quantity = in.OrderID, in.SKU, in.Quantity
+		},
+			larakit.TextInput("sku", "SKU").Required(),
+			larakit.TextInput("quantity", "Quantity").Integer(),
+		).
+		Actions(action.New("whose", "Whose", func(ctx context.Context, _ *OrderItem) (string, error) {
+			if o, ok := larakit.ParentRecord[Order](ctx); ok {
+				seen = o.Number
+			}
+			return "", nil
+		}))
+	c := client(t, func(o *laravel.Options) {
+		o.Packages[0].(*larakit.Panel).Screens = []larakit.Screen{larakit.For[Order]("orders", "Orders").
+			Columns(larakit.Text("number", "Number")).
+			Relations(larakit.HasMany[Order, OrderItem]("items", "Items", "order_id", items))}
+	})
+	ctx := c.Context()
+	mine, other := Order{Number: "ORD-MINE", Status: "open"}, Order{Number: "ORD-OTHER", Status: "open"}
+	if err := model.Create(ctx, &mine); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, &other); err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("/admin/api/orders/%d/relations/items", mine.ID)
+	// The visitor's own order_id is not taken.
+	c.PostJSON(base, map[string]any{"sku": "KEYED", "quantity": 1, "order_id": other.ID}).AssertStatus(http.StatusCreated)
+	made, err := model.Query[OrderItem]().WhereEq("sku", "KEYED").First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.OrderID != mine.ID {
+		t.Fatalf("the item belongs to order %d, want %d", made.OrderID, mine.ID)
+	}
+	c.PostJSON(fmt.Sprintf("%s/%d/actions/whose", base, made.ID), map[string]any{}).AssertOK()
+	if seen != "ORD-MINE" {
+		t.Errorf("ParentRecord in an action: %q", seen)
+	}
+	if _, ok := larakit.ParentRecord[Order](context.Background()); ok {
+		t.Error("a parent outside a relation manager's request")
+	}
+}
