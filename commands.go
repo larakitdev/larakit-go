@@ -3,9 +3,11 @@ package larakit
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/mail"
 	"os"
@@ -181,6 +183,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	}
 
 	out = append(out, componentFiles(p, componentsDir)...)
+	out = append(out, pluginPackages(p, ".")...)
 
 	conn := db.From(ctx)
 	reachable := conn != nil
@@ -284,4 +287,92 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// pluginPackages is whether the application has the npm package of every plugin that draws with one: in
+// package.json, imported by a file under resources/js (where app.tsx passes it to larakit({ plugins })), and
+// installed in the version of the plugin's Go module. Whether the import really reaches larakit({ plugins }) is
+// seen only in the browser: a plugin's page then says what is missing.
+func pluginPackages(p *Panel, root string) []finding {
+	var plugins []manifest
+	var out []finding
+	for _, plugin := range p.Plugins {
+		switch m := plugin.manifest; {
+		case plugin == nil:
+		case m.Npm != "":
+			plugins = append(plugins, m)
+		case m.Script != "":
+			out = append(out, finding{1, fmt.Sprintf("The plugin %s draws with a plain script, which only the embedded UI loads: nothing of it shows on the panel's pages. Give it an npm package (npm in its larakit.json).", m.Name)})
+		}
+	}
+	if len(plugins) == 0 {
+		return out
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "package.json"))
+	if err != nil {
+		return append(out, finding{1, "There is no package.json, so the npm packages of the plugins can't be checked."})
+	}
+	var app struct {
+		Dependencies    map[string]string `json:"dependencies"`
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	if err := json.Unmarshal(raw, &app); err != nil {
+		return append(out, finding{2, fmt.Sprintf("package.json can't be read: %v", err)})
+	}
+	sources := frontendSources(filepath.Join(root, "resources", "js"))
+	warned := len(out)
+	for _, m := range plugins {
+		if _, ok := app.Dependencies[m.Npm]; !ok {
+			if _, ok := app.DevDependencies[m.Npm]; !ok {
+				out = append(out, finding{2, fmt.Sprintf("The plugin %s draws with the npm package %s, which package.json doesn't have. Run npm install %s.", m.Name, m.Npm, m.Npm)})
+				continue
+			}
+		}
+		if !slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(s, `'`+m.Npm+`'`) || strings.Contains(s, `"`+m.Npm+`"`) }) {
+			out = append(out, finding{2, fmt.Sprintf("No file in resources/js imports %s: pass the plugin %s to larakit({ plugins: [...] }) in app.tsx.", m.Npm, m.Name)})
+			continue
+		}
+		installed, err := os.ReadFile(filepath.Join(root, "node_modules", filepath.FromSlash(m.Npm), "package.json"))
+		if err != nil {
+			out = append(out, finding{1, fmt.Sprintf("%s is not installed in node_modules. Run npm install.", m.Npm)})
+			continue
+		}
+		var pkg struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(installed, &pkg) == nil && pkg.Version != m.Version {
+			out = append(out, finding{1, fmt.Sprintf("%s is version %s in node_modules, the plugin %s is %s. Install the same version of both.", m.Npm, pkg.Version, m.Name, m.Version)})
+		}
+	}
+	if len(out) == warned {
+		said := fmt.Sprintf("The npm packages of the %d plugins are installed and imported.", len(plugins))
+		if len(plugins) == 1 {
+			said = "The npm package of the plugin is installed and imported."
+		}
+		out = append(out, finding{0, said})
+	}
+	return out
+}
+
+// frontendSources are the TypeScript and JavaScript files under dir, at most 2 MB in all.
+func frontendSources(dir string) []string {
+	var out []string
+	size := 0
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || size > 2<<20 {
+			return filepath.SkipDir
+		}
+		if d.IsDir() {
+			return nil
+		}
+		switch filepath.Ext(path) {
+		case ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs":
+			if raw, err := os.ReadFile(path); err == nil {
+				size += len(raw)
+				out = append(out, string(raw))
+			}
+		}
+		return nil
+	})
+	return out
 }

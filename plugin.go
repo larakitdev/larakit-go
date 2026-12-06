@@ -17,12 +17,16 @@ import (
 // Plugin adds to a panel. Only Manifest is required. New parts may be added to this
 // struct later, so name the fields you set.
 //
+// A plugin is a Go module and, when it draws anything in the browser, an npm package that larakit.json names
+// with npm. The application installs both and passes the npm package to larakit({ plugins }) in app.tsx.
+//
 // A plugin is ordinary code: it can do whatever the application can. Install only
 // plugins you trust. The permissions in a manifest inform people, they don't limit code.
 type Plugin struct {
 	// Manifest is the plugin's larakit.json, see protocol/plugin.schema.json.
 	Manifest []byte
-	// Files has the script and style that the manifest names.
+	// Files has the script and style that the manifest names for the embedded UI. A plugin that draws with
+	// its npm package needs none.
 	Files     fs.FS
 	Screens   []Screen
 	Dashboard []*Widget
@@ -48,6 +52,7 @@ type manifest struct {
 	Version   string   `json:"version"`
 	Protocol  int      `json:"protocol"`
 	Languages []string `json:"languages"`
+	Npm       string   `json:"npm"`
 	Script    string   `json:"script"`
 	Style     string   `json:"style"`
 	Columns   []string `json:"columns"`
@@ -62,6 +67,8 @@ type manifest struct {
 var (
 	validType = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 	validFile = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+	// validNpm is a name that npm takes for a new package: lowercase, with or without a scope.
+	validNpm = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`)
 )
 
 func (p *Plugin) prepare() error {
@@ -99,12 +106,20 @@ func (p *Plugin) prepare() error {
 			return fail("the file %s is missing", file)
 		}
 	}
-	components := slices.Concat(m.Columns, m.Fields, m.Widgets, m.Pages, m.Bars)
-	if len(components) > 0 && m.Script == "" {
-		return fail("larakit.json has columns, fields, widgets, pages or bars, but no script")
+	if m.Npm != "" && (len(m.Npm) > 214 || !validNpm.MatchString(m.Npm)) {
+		return fail("%q is not an npm package name, such as @larakit/plugin-stars", m.Npm)
 	}
-	if len(m.Replaces) > 0 && m.Script == "" {
-		return fail("larakit.json replaces parts, but has no script")
+	// What the plugin draws comes with its npm package (or, until the embedded UI goes, its script).
+	drawn := m.Npm != "" || m.Script != ""
+	components := slices.Concat(m.Columns, m.Fields, m.Widgets, m.Pages, m.Bars)
+	if len(components) > 0 && !drawn {
+		return fail("larakit.json has columns, fields, widgets, pages or bars, but no npm package")
+	}
+	if len(m.Replaces) > 0 && !drawn {
+		return fail("larakit.json replaces parts, but has no npm package")
+	}
+	if len(m.Hooks) > 0 && !drawn {
+		return fail("larakit.json has hooks, but no npm package")
 	}
 	for i, part := range m.Replaces {
 		if !slices.Contains(Parts, part) {
@@ -114,9 +129,12 @@ func (p *Plugin) prepare() error {
 			return fail("it replaces %s twice", part)
 		}
 	}
-	for _, hook := range m.Hooks {
+	for i, hook := range m.Hooks {
 		if !slices.Contains(Hooks, hook) {
 			return fail("%q is not a render hook", hook)
+		}
+		if slices.Contains(m.Hooks[:i], hook) {
+			return fail("it registers hook %s twice", hook)
 		}
 	}
 	for _, name := range components {
@@ -172,7 +190,7 @@ func (p *Plugin) Check() error {
 // "column stars/stars", and every preset.
 func (p *Panel) plugins() (types map[string]bool, presets map[string]Preset, err error) {
 	types, presets = map[string]bool{}, map[string]Preset{}
-	seen, replaced := map[string]bool{}, map[string]string{}
+	seen := map[string]bool{}
 	for _, plugin := range p.Plugins {
 		if plugin == nil {
 			return nil, nil, errors.New("larakit: a plugin is nil")
@@ -184,13 +202,8 @@ func (p *Panel) plugins() (types map[string]bool, presets map[string]Preset, err
 		if seen[m.ID] {
 			return nil, nil, fmt.Errorf("larakit: plugin %s is installed twice", m.ID)
 		}
+		// Plugins may replace the same part: the application's larakit({ plugins }) says which one draws it.
 		seen[m.ID] = true
-		for _, part := range m.Replaces {
-			if other := replaced[part]; other != "" {
-				return nil, nil, fmt.Errorf("larakit: the plugins %s and %s both replace %s", other, m.ID, part)
-			}
-			replaced[part] = m.ID
-		}
 		for place, names := range map[string][]string{"column": m.Columns, "field": m.Fields, "widget": m.Widgets} {
 			for _, name := range names {
 				types[place+" "+m.ID+"/"+name] = true

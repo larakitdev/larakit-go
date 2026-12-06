@@ -464,6 +464,9 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 		if len(m.Hooks) > 0 {
 			entry["hooks"] = append([]string{}, m.Hooks...)
 		}
+		if m.Npm != "" {
+			entry["npm"] = m.Npm
+		}
 		plugins = append(plugins, entry)
 	}
 	var user any

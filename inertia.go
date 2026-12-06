@@ -196,14 +196,26 @@ func (p *Panel) dashboardPage(r *web.Request) *web.Response {
 	return p.render(r, DashboardPage, inertia.Props{"dashboard": widgets}, def)
 }
 
-// pluginPage is a plugin's page. Its drawing comes with the plugin's npm package (plugins 2); until then the page
-// says so.
+// pluginPage is a plugin's page, which the plugin's npm package draws. Its data comes with the page, so the server
+// draws it too; what follows the page in the address is rest.
 func (p *Panel) pluginPage(name string, pg *Page) func(r *web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
 		if !pg.allowed(r) {
 			return web.Abort(403)
 		}
-		return p.render(r, PanelPage, inertia.Props{"page": map[string]any{"type": name, "label": pg.label, "icon": pg.icon, "group": pg.group}, "at": "plugins/" + name}, nil)
+		rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.EscapedPath(), p.Path+"/"+name), "/")
+		props := inertia.Props{"page": map[string]any{"type": name, "label": pg.label, "icon": pg.icon, "group": pg.group}, "at": "plugins/" + name, "rest": rest}
+		if asked(r, PanelPage)("data") {
+			data, err := pg.load(r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if data == nil {
+				data = map[string]any{}
+			}
+			props["data"] = data
+		}
+		return p.render(r, PanelPage, props, nil)
 	}
 }
 
@@ -351,6 +363,26 @@ func panelProp(path string, def map[string]any) map[string]any {
 		menu = append(menu, item(name, label, icon, group))
 	}
 	out["menu"] = menu
+	out["plugins"] = pluginsProp(def)
+	return out
+}
+
+// pluginsProp is what the browser needs of the panel's plugins: which npm package draws each, and the parts, bars
+// and hooks it draws. The embedded UI's script and style stay in GET {p}/api/panel.
+func pluginsProp(def map[string]any) []map[string]any {
+	out := []map[string]any{}
+	listed, _ := def["plugins"].([]map[string]any)
+	for _, plugin := range listed {
+		entry := map[string]any{"id": plugin["id"], "name": plugin["name"], "version": plugin["version"],
+			"replaces": plugin["replaces"], "bars": plugin["bars"], "hooks": []string{}}
+		if hooks, ok := plugin["hooks"].([]string); ok {
+			entry["hooks"] = hooks
+		}
+		if npm, ok := plugin["npm"].(string); ok {
+			entry["npm"] = npm
+		}
+		out = append(out, entry)
+	}
 	return out
 }
 

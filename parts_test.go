@@ -3,10 +3,13 @@ package larakit
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
 	"testing"
+
+	"go.laravel.com/web"
 )
 
 // The layout's parts are those of protocol/conformance/parts.json, which panel.schema.json lists too, and a panel
@@ -25,6 +28,11 @@ func TestLayoutPartsConform(t *testing.T) {
 			Name  string
 			Parts map[string]string
 			Error *string
+		}
+		Plugins []struct {
+			Name     string
+			Replaces [][]string
+			Error    *string
 		}
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
@@ -52,6 +60,23 @@ func TestLayoutPartsConform(t *testing.T) {
 
 	for _, c := range file.Cases {
 		err := checkParts(c.Parts)
+		switch {
+		case c.Error == nil && err != nil:
+			t.Errorf("%s: %v", c.Name, err)
+		case c.Error != nil && (err == nil || err.Error() != *c.Error):
+			t.Errorf("%s: got %v, want %s", c.Name, err, *c.Error)
+		}
+	}
+
+	for _, c := range file.Plugins {
+		panel := &Panel{Path: "/admin", Access: func(*web.Request) bool { return true }}
+		for i, parts := range c.Replaces {
+			id := fmt.Sprintf("p%d", i+1)
+			replaces, _ := json.Marshal(parts)
+			manifest := `{"id":"` + id + `","name":"P` + id[1:] + `","version":"1","protocol":1,"languages":["go","rust"],"npm":"@acme/` + id + `","replaces":` + string(replaces) + `}`
+			panel.Plugins = append(panel.Plugins, &Plugin{Manifest: []byte(manifest)})
+		}
+		err := panel.Check()
 		switch {
 		case c.Error == nil && err != nil:
 			t.Errorf("%s: %v", c.Name, err)
