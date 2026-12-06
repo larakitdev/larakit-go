@@ -158,7 +158,7 @@ func resetEmails(mails *mailtest.Fake) []auth.ResetPasswordEmail {
 
 func TestWithoutPasswordReset(t *testing.T) {
 	c, _ := authClient(t, func(p *larakit.Panel) { p.Auth.(*larakit.AuthPages).NoPasswordReset().NoProfile() })
-	c.GetJSON("/admin/api/auth").AssertOK().AssertJSONPath("reset", false)
+	c.WithHeader("X-Inertia", "true").Get("/admin/login").AssertOK().AssertInertia(larakit.LoginPage).AssertProp("auth.reset", false)
 	c.PostJSON("/admin/api/auth/forgot", map[string]any{"email": "ada@example.com"}).AssertNotFound()
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertOK()
 	c.GetJSON("/admin/api/profile").AssertNotFound()

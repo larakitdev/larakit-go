@@ -305,7 +305,6 @@ func (a *AuthPages) visitor(r *web.Request) *Visitor {
 func (a *AuthPages) routes(route *routing.Router, p *Panel, words web.MiddlewareFunc) {
 	route.Middleware(words).Group(func(route *routing.Router) {
 		route.Get(a.at, a.page("login"))
-		route.Get(p.Path+"/api/auth", a.define)
 		route.Post(p.Path+"/api/auth/login", a.signInHandler)
 		if !a.noReset {
 			route.Get(p.Path+"/forgot-password", a.page("forgot"))
@@ -353,11 +352,6 @@ func (a *AuthPages) info(r *web.Request) map[string]any {
 	locale, _, dir, messages := p.resolveLocale(r)
 	return map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
 		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset}
-}
-
-// define is what the pages of a guest show: the panel's name, look and language.
-func (a *AuthPages) define(r *web.Request) *web.Response {
-	return web.JSON(a.info(r)).WithHeader("Cache-Control", "no-store")
 }
 
 type signInBody struct {

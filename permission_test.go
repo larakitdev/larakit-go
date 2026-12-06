@@ -47,11 +47,11 @@ func TestEveryAddressAsksCan(t *testing.T) {
 	checked := 0
 	for _, r := range routes {
 		switch {
-		case r.URI == "/admin", r.URI == "/admin/embedded", r.URI == "/admin/api/panel", r.URI == "/admin/api/search", r.URI == "/admin/api/badges":
+		case r.URI == "/admin", r.URI == "/admin/api/panel", r.URI == "/admin/api/search", r.URI == "/admin/api/badges":
 			continue // the page itself, the definition, the search and the badges, which are checked below
 		case r.URI == "/admin/preview", r.URI == "/admin/tenant", r.URI == "/admin/{rest...}":
 			continue // a preview needs the Roles screen, checked with roles; a tenant needs tenancy, checked in tenant.json; any other address is not found
-		case strings.HasPrefix(r.URI, "/admin/api/plugins/") && !strings.Contains(r.URI, "/pages/"):
+		case strings.HasPrefix(r.URI, "/admin/api/plugins/"):
 			continue // a plugin's own requests check for themselves
 		}
 		path := filled.Replace(r.URI)

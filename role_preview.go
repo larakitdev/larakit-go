@@ -4,26 +4,19 @@ import (
 	"go.laravel.com/web"
 )
 
-// previewHeader asks a JSON endpoint to answer as a role sees it, by the role's key.
-const previewHeader = "X-Larakit-As"
-
 // previewKey is where the session keeps the role whose eyes the panel is seen through. The Roles screen's "See the
 // panel as this role" puts it there (POST {panel}/preview), so a reload, a new tab or a plain link sees the panel the
 // same way; ending the preview (DELETE {panel}/preview) takes it away.
 const previewKey = "larakit.preview"
 
-// previewing is the role the request sees the panel as: the header of a JSON request, or the session's. kept says it
-// came from the session.
-func (p *Panel) previewing(r *web.Request, api bool) (role string, kept bool) {
-	if as := r.Header.Get(previewHeader); api && as != "" {
-		return as, false
-	}
+// previewing is the role the request sees the panel as, which the session keeps.
+func (p *Panel) previewing(r *web.Request) string {
 	if r.URL.Path == p.Path+"/preview" || r.URL.Path == p.Path+"/tenant" || !r.HasSession() {
 		// Starting or ending a preview, or choosing a tenant (which ends it), is not a change the preview would refuse.
-		return "", false
+		return ""
 	}
 	as, _ := r.Session().Get(previewKey).(string)
-	return as, as != ""
+	return as
 }
 
 // startPreview sees the panel as a role from now on, if the visitor may.

@@ -12,6 +12,7 @@ import (
 	larakit "github.com/larakitdev/larakit-go"
 	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 )
@@ -97,38 +98,31 @@ func TestTenancyResolutionAndAuthorization(t *testing.T) {
 		t.Errorf("expected empty slug to be omitted, got %v", panelBody.Tenancy.Tenants[1])
 	}
 
-	// Header selects specific tenant and propagates to dashboard widgets and resource queries.
-	c.WithHeader("X-Larakit-Tenant", "globex").GetJSON("/admin/api/dashboard/tenant-stat").
+	// The chosen tenant reaches dashboard widgets and resource queries.
+	inTenant(t, c, "globex").GetJSON("/admin/api/dashboard/tenant-stat").
 		AssertOK().
 		AssertJSONPath("stats.0.value", "globex")
 	if seenInWidget.ID != "globex" || seenInWidget.Name != "Globex" {
 		t.Fatalf("widget saw tenant %+v, want globex", seenInWidget)
 	}
 
-	c.WithHeader("X-Larakit-Tenant", "globex").GetJSON("/admin/api/tenant-posts").AssertOK()
+	c.GetJSON("/admin/api/tenant-posts").AssertOK()
 	if seenInList != "globex" {
 		t.Fatalf("resource query saw tenant %q, want globex", seenInList)
 	}
 
-	// Query fallback selects tenant when header is omitted.
-	c.GetJSON("/admin/api/dashboard/tenant-stat?tenant=globex").
-		AssertOK().
-		AssertJSONPath("stats.0.value", "globex")
-
-	// Unauthorized or unknown tenant ID returns 403 JSON error.
-	bad := c.WithHeader("X-Larakit-Tenant", "unknown").GetJSON("/admin/api/panel").AssertStatus(http.StatusForbidden)
+	// An unauthorized or unknown tenant can't be chosen, with a JSON error.
+	bad := c.PostJSON("/admin/tenant", map[string]any{"tenant": "unknown"}).AssertStatus(http.StatusForbidden)
 	if !strings.Contains(bad.Body, "message") {
 		t.Fatalf("expected JSON error message on 403, got %s", bad.Body)
 	}
-	c.GetJSON("/admin/api/posts?tenant=unknown").AssertStatus(http.StatusForbidden)
 
-	// User with 0 tenants sees empty tenants list by default, and 403 if requesting a tenant.
+	// User with 0 tenants sees empty tenants list by default, and 403 if choosing a tenant.
 	c.WithHeader("X-User", "empty").GetJSON("/admin/api/panel").
 		AssertOK().
 		AssertJSONPath("tenancy.enabled", true).
 		AssertJSONCount("tenancy.tenants", 0)
-	c.WithHeader("X-User", "empty").WithHeader("X-Larakit-Tenant", "acme").
-		GetJSON("/admin/api/panel").AssertStatus(http.StatusForbidden)
+	c.WithHeader("X-User", "empty").PostJSON("/admin/tenant", map[string]any{"tenant": "acme"}).AssertStatus(http.StatusForbidden)
 }
 
 func TestTenantScopedRoles(t *testing.T) {
@@ -168,25 +162,25 @@ func TestTenantScopedRoles(t *testing.T) {
 	}
 
 	// User 7 can view posts in Acme, but cannot create posts or open Globex.
-	user7Acme := c.WithHeader("X-User", "7").WithHeader("X-Larakit-Tenant", "acme")
-	user7Acme.GetJSON("/admin/api/posts").AssertOK()
-	user7Acme.PostJSON("/admin/api/posts", map[string]any{"title": "x", "status": "draft"}).AssertStatus(http.StatusForbidden)
+	user7Acme := func() *laraveltest.Client { return inTenant(t, c.WithHeader("X-User", "7"), "acme") }
+	user7Acme().GetJSON("/admin/api/posts").AssertOK()
+	user7Acme().PostJSON("/admin/api/posts", map[string]any{"title": "x", "status": "draft"}).AssertStatus(http.StatusForbidden)
 
-	user7Globex := c.WithHeader("X-User", "7").WithHeader("X-Larakit-Tenant", "globex")
-	user7Globex.GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
-	user7Globex.GetJSON("/admin/api/reports/widgets/totals").AssertStatus(http.StatusForbidden)
+	user7Globex := func() *laraveltest.Client { return inTenant(t, c.WithHeader("X-User", "7"), "globex") }
+	user7Globex().GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
+	user7Globex().GetJSON("/admin/api/reports/widgets/totals").AssertStatus(http.StatusForbidden)
 
 	// Deleting "editor" in Globex does not affect "editor" in Acme.
 	if err := larakit.DeleteRole(globexCtx, "editor"); err != nil {
 		t.Fatal(err)
 	}
-	user7Acme.GetJSON("/admin/api/posts").AssertOK()
+	user7Acme().GetJSON("/admin/api/posts").AssertOK()
 
 	// Taking "editor" in Acme revokes Acme permissions.
 	if err := larakit.TakeRole(acmeCtx, "7", "editor"); err != nil {
 		t.Fatal(err)
 	}
-	user7Acme.GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
+	user7Acme().GetJSON("/admin/api/posts").AssertStatus(http.StatusForbidden)
 }
 
 func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
@@ -211,11 +205,11 @@ func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
 		)
 	})
 
-	superAcme := c.WithHeader("X-Super", "1").WithHeader("X-Larakit-Tenant", "acme")
-	superGlobex := c.WithHeader("X-Super", "1").WithHeader("X-Larakit-Tenant", "globex")
+	superAcme := func() *laraveltest.Client { return inTenant(t, c.WithHeader("X-Super", "1"), "acme") }
+	superGlobex := func() *laraveltest.Client { return inTenant(t, c.WithHeader("X-Super", "1"), "globex") }
 
 	// Panel definition exposes the roles screen and its permission checkboxes from Panel.Permissions().
-	panelRes := superAcme.GetJSON("/admin/api/panel").AssertOK()
+	panelRes := superAcme().GetJSON("/admin/api/panel").AssertOK()
 	var panelData struct {
 		Resources []struct {
 			Name   string `json:"name"`
@@ -252,19 +246,19 @@ func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
 	}
 
 	// Admin guard blocks access when denied.
-	superAcme.WithHeader("X-Admin-Guard", "deny").GetJSON("/admin/api/roles").AssertStatus(http.StatusForbidden)
+	superAcme().WithHeader("X-Admin-Guard", "deny").GetJSON("/admin/api/roles").AssertStatus(http.StatusForbidden)
 
 	// Non-super user without roles.view permission is blocked.
-	c.WithHeader("X-User", "7").WithHeader("X-Larakit-Tenant", "acme").
+	inTenant(t, c.WithHeader("X-User", "7"), "acme").
 		GetJSON("/admin/api/roles").AssertStatus(http.StatusForbidden)
 
 	// Validation: missing name, unknown permission.
-	superAcme.PostJSON("/admin/api/roles", map[string]any{"name": "", "label": "X"}).AssertStatus(http.StatusUnprocessableEntity)
-	superAcme.PostJSON("/admin/api/roles", map[string]any{"name": "bad", "label": "Bad", "permissions": []string{"no.such.perm"}}).
+	superAcme().PostJSON("/admin/api/roles", map[string]any{"name": "", "label": "X"}).AssertStatus(http.StatusUnprocessableEntity)
+	superAcme().PostJSON("/admin/api/roles", map[string]any{"name": "bad", "label": "Bad", "permissions": []string{"no.such.perm"}}).
 		AssertStatus(http.StatusUnprocessableEntity)
 
 	// Create role in Acme.
-	createRes := superAcme.PostJSON("/admin/api/roles", map[string]any{
+	createRes := superAcme().PostJSON("/admin/api/roles", map[string]any{
 		"name":        "editor",
 		"label":       "Editor",
 		"permissions": []string{"posts.view", "posts.create"},
@@ -277,20 +271,20 @@ func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
 	}
 
 	// Duplicate name in same tenant returns 422.
-	superAcme.PostJSON("/admin/api/roles", map[string]any{"name": "editor", "label": "Dup"}).
+	superAcme().PostJSON("/admin/api/roles", map[string]any{"name": "editor", "label": "Dup"}).
 		AssertStatus(http.StatusUnprocessableEntity)
 
 	// Globex does not see Acme's role, and can create its own "editor".
-	superGlobex.GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(0))
-	superGlobex.GetJSON("/admin/api/roles/" + created.ID).AssertStatus(http.StatusNotFound)
-	superGlobex.PostJSON("/admin/api/roles", map[string]any{
+	superGlobex().GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(0))
+	superGlobex().GetJSON("/admin/api/roles/" + created.ID).AssertStatus(http.StatusNotFound)
+	superGlobex().PostJSON("/admin/api/roles", map[string]any{
 		"name":        "editor",
 		"label":       "Globex Editor",
 		"permissions": []string{"posts.view"},
 	}).AssertStatus(http.StatusCreated)
 
 	// Show and edit role in Acme with optimistic version check.
-	showRes := superAcme.GetJSON("/admin/api/roles/"+created.ID).AssertOK().
+	showRes := superAcme().GetJSON("/admin/api/roles/"+created.ID).AssertOK().
 		AssertJSONPath("values.name", "editor").
 		AssertJSONPath("values.label", "Editor")
 	var shown struct {
@@ -299,17 +293,17 @@ func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
 	_ = json.Unmarshal([]byte(showRes.Body), &shown)
 
 	// Missing X-Larakit-Version -> 428, stale -> 409, valid -> 200.
-	superAcme.PutJSON("/admin/api/roles/"+created.ID, map[string]any{"label": "Lead Editor", "permissions": []string{"posts.view"}}).
+	superAcme().PutJSON("/admin/api/roles/"+created.ID, map[string]any{"label": "Lead Editor", "permissions": []string{"posts.view"}}).
 		AssertStatus(http.StatusPreconditionRequired)
-	superAcme.WithHeader("X-Larakit-Version", "stale").
+	superAcme().WithHeader("X-Larakit-Version", "stale").
 		PutJSON("/admin/api/roles/"+created.ID, map[string]any{"label": "Lead Editor", "permissions": []string{"posts.view"}}).
 		AssertStatus(http.StatusConflict)
-	superAcme.WithHeader("X-Larakit-Version", shown.Version).
+	superAcme().WithHeader("X-Larakit-Version", shown.Version).
 		PutJSON("/admin/api/roles/"+created.ID, map[string]any{"label": "Lead Editor", "permissions": []string{"posts.view", "posts.update"}}).
 		AssertOK()
 
 	// Search and sort in Acme index.
-	superAcme.GetJSON("/admin/api/roles?search=lead&sort=-label").AssertOK().
+	superAcme().GetJSON("/admin/api/roles?search=lead&sort=-label").AssertOK().
 		AssertJSONPath("total", float64(1)).
 		AssertJSONPath("data.0.cells.label", "Lead Editor").
 		AssertJSONPath("data.0.cells.permissions_count", float64(2))
@@ -319,19 +313,19 @@ func TestRolesScreenCRUDAndTenantIsolation(t *testing.T) {
 	if err := larakit.GiveRole(acmeCtx, "7", "editor"); err != nil {
 		t.Fatal(err)
 	}
-	c.WithHeader("X-User", "7").WithHeader("X-Larakit-Tenant", "acme").
+	inTenant(t, c.WithHeader("X-User", "7"), "acme").
 		GetJSON("/admin/api/posts").AssertOK().AssertJSONPath("data.0.can.update", true)
 
 	// Globex cannot delete Acme's role via action or bulk delete.
-	superGlobex.PostJSON("/admin/api/roles/"+created.ID+"/actions/delete", map[string]any{}).AssertStatus(http.StatusNotFound)
-	superGlobex.PostJSON("/admin/api/roles/bulk/delete", map[string]any{"ids": []string{created.ID}}).
+	superGlobex().PostJSON("/admin/api/roles/"+created.ID+"/actions/delete", map[string]any{}).AssertStatus(http.StatusNotFound)
+	superGlobex().PostJSON("/admin/api/roles/bulk/delete", map[string]any{"ids": []string{created.ID}}).
 		AssertOK().AssertJSONPath("message", "0 deleted.")
 
 	// Acme deletes its role cleanly.
-	superAcme.PostJSON("/admin/api/roles/"+created.ID+"/actions/delete", map[string]any{}).
+	superAcme().PostJSON("/admin/api/roles/"+created.ID+"/actions/delete", map[string]any{}).
 		AssertOK().AssertJSONPath("message", "Deleted.")
-	superAcme.GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(0))
-	superGlobex.GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(1))
+	superAcme().GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(0))
+	superGlobex().GetJSON("/admin/api/roles").AssertOK().AssertJSONPath("total", float64(1))
 }
 
 func TestDashboardWidgetUpgradesAndFilters(t *testing.T) {
@@ -477,4 +471,11 @@ func TestTenantConformance(t *testing.T) {
 			}
 		}
 	}))
+}
+
+// inTenant chooses a tenant as the switcher does. The session keeps it for c and every client made from it.
+func inTenant(t *testing.T, c *laraveltest.Client, id string) *laraveltest.Client {
+	t.Helper()
+	c.PostJSON("/admin/tenant", map[string]any{"tenant": id}).AssertOK()
+	return c
 }

@@ -188,7 +188,7 @@ func (p *Panel) dashboardPage(r *web.Request) *web.Response {
 	def := p.definition(r)
 	widgets, _ := def["dashboard"].([]map[string]any)
 	if len(widgets) == 0 {
-		if menu, _ := panelProp(p.Path, def)["menu"].([]map[string]any); len(menu) > 0 {
+		if menu, _ := p.panelProp(def)["menu"].([]map[string]any); len(menu) > 0 {
 			return web.Redirect(menu[0]["href"].(string))
 		}
 		widgets = []map[string]any{}
@@ -226,7 +226,7 @@ func (p *Panel) render(r *web.Request, component string, props inertia.Props, de
 		if def == nil {
 			def = p.definition(r)
 		}
-		props["larakit"] = once("larakit", panelProp(p.Path, def))
+		props["larakit"] = once("larakit", p.panelProp(def))
 	}
 	props["path"] = p.Path
 	return inertia.Render(component, props)
@@ -297,7 +297,7 @@ func (p *Panel) listPage(r *web.Request, s listScreen, modal map[string]any) *we
 	// the table leaves them out, and a visit to another page sends them only to a browser that doesn't hold them.
 	wanted := asked(r, IndexPage)
 	if wanted("larakit") {
-		props["larakit"] = once("larakit", panelProp(p.Path, p.definition(r)))
+		props["larakit"] = once("larakit", p.panelProp(p.definition(r)))
 	}
 	if wanted("screen") {
 		props["screen"] = once("screen", s.define(r))
@@ -321,7 +321,8 @@ var panelKeys = []string{"name", "logo", "logoDark", "icons", "locale", "dir", "
 // panelProp is the panel as every Inertia page carries it: the layout, who is signed in, the texts and the menu.
 // The definition of a screen goes only with its own page, as screen, so the first visit doesn't carry every
 // screen's columns, fields and filters.
-func panelProp(path string, def map[string]any) map[string]any {
+func (p *Panel) panelProp(def map[string]any) map[string]any {
+	path := p.Path
 	out := map[string]any{"protocol": pageProtocol}
 	for _, key := range panelKeys {
 		if v, ok := def[key]; ok {
@@ -363,13 +364,17 @@ func panelProp(path string, def map[string]any) map[string]any {
 		menu = append(menu, item(name, label, icon, group))
 	}
 	out["menu"] = menu
-	out["plugins"] = pluginsProp(def)
+	out["plugins"] = p.pluginsProp(def)
 	return out
 }
 
 // pluginsProp is what the browser needs of the panel's plugins: whether each has a ui that draws it, and the parts, bars
-// and hooks it draws. The embedded UI's script and style stay in GET {p}/api/panel.
-func pluginsProp(def map[string]any) []map[string]any {
+// and hooks it draws.
+func (p *Panel) pluginsProp(def map[string]any) []map[string]any {
+	drawn := map[any]bool{}
+	for _, plugin := range p.Plugins {
+		drawn[plugin.manifest.ID] = plugin.manifest.UI != ""
+	}
 	out := []map[string]any{}
 	listed, _ := def["plugins"].([]map[string]any)
 	for _, plugin := range listed {
@@ -378,8 +383,7 @@ func pluginsProp(def map[string]any) []map[string]any {
 		if hooks, ok := plugin["hooks"].([]string); ok {
 			entry["hooks"] = hooks
 		}
-		ui, _ := plugin["ui"].(bool)
-		entry["ui"] = ui
+		entry["ui"] = drawn[plugin["id"]]
 		out = append(out, entry)
 	}
 	return out

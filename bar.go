@@ -218,8 +218,8 @@ func (p *Panel) checkBar(types map[string]bool) error {
 	if n := p.Notifications; n != nil && (n.List == nil || n.Read == nil || n.Poll < 0) {
 		return fmt.Errorf("larakit: Notifications needs List and Read")
 	}
-	for _, path := range []string{p.Logo, p.LogoDark, p.Favicon} {
-		if path != "" && !goodSheet.MatchString(path) {
+	for _, path := range []string{p.Logo, p.LogoDark} {
+		if path != "" && !sitePath.MatchString(path) {
 			return fmt.Errorf("larakit: %q must be a path on this site, such as /img/logo.svg", path)
 		}
 	}

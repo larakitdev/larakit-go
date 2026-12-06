@@ -2,7 +2,6 @@ package larakit_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	larakit "github.com/larakitdev/larakit-go"
@@ -40,7 +39,7 @@ func TestBarIsChecked(t *testing.T) {
 func TestBarCanBeEmpty(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {
 		p := o.Packages[0].(*larakit.Panel)
-		p.User, p.UserMenu, p.Links, p.Favicon = nil, nil, nil, "/a&b.png"
+		p.User, p.UserMenu, p.Links = nil, nil, nil
 		p.Notifications.List = func(context.Context) ([]larakit.Notification, error) {
 			return []larakit.Notification{{ID: "1", Href: "javascript:alert(1)"}}, nil
 		}
@@ -51,9 +50,6 @@ func TestBarCanBeEmpty(t *testing.T) {
 	}
 	if got := dig(c.GetJSON("/admin/api/notifications").AssertOK().JSON[any](), "data.0.href"); got != "" {
 		t.Error(got)
-	}
-	if page := string(c.Get("/admin/embedded").AssertOK().Body); !strings.Contains(page, `<link rel="icon" href="/a&amp;b.png">`) {
-		t.Error(page)
 	}
 }
 

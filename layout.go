@@ -29,7 +29,7 @@ type Layout struct {
 // DefaultLoadingDelay is the default delay (in ms) before a loading skeleton appears.
 const DefaultLoadingDelay = 150
 
-// Parts are what a plugin's script can replace. They are part of the protocol.
+// Parts are what a plugin's ui can replace. They are part of the protocol.
 var Parts = []string{
 	"nav", "topbar", "tenantSwitcher", "header", "breadcrumb",
 	"table", "cell", "badge", "empty", "pagination", "filters",

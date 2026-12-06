@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/larakitdev/larakit-go/action"
 )
@@ -149,12 +148,5 @@ func TestDoctorFindsPluginCopies(t *testing.T) {
 	says("2 No file in resources/js imports ./larakit/plugins/stars")
 	if pluginCopies(&Panel{}, dir) != nil {
 		t.Error("a panel without plugins has nothing to say")
-	}
-	plain := &Panel{Plugins: []*Plugin{{Manifest: []byte(`{"id":"themes","name":"Themes","version":"1","protocol":1,"languages":["go"],"script":"plugin.js","bars":["picker"]}`), Files: fstest.MapFS{"plugin.js": {}}}}}
-	if _, _, err := plain.plugins(); err != nil {
-		t.Fatal(err)
-	}
-	if got := pluginCopies(plain, dir); len(got) != 1 || got[0].level != 1 || !strings.Contains(got[0].message, "The plugin Themes draws with a plain script") {
-		t.Errorf("got %+v", got)
 	}
 }

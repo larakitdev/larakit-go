@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	larakit "github.com/larakitdev/larakit-go"
 	"github.com/larakitdev/larakit-go/action"
@@ -105,10 +104,9 @@ func TestExtendedReplaceablePartsAccepted(t *testing.T) {
 		"form", "field", "button", "section", "tabs", "modal",
 		"dashboard", "widget", "stat", "toast", "loading",
 	}
-	manifest := `{"id":"custom","name":"Custom","version":"1.0.0","protocol":1,"languages":["go"],"script":"ui.js","replaces":["` + strings.Join(allParts, `","`) + `"]}`
+	manifest := `{"id":"custom","name":"Custom","version":"1.0.0","protocol":1,"languages":["go"],"ui":"ui","replaces":["` + strings.Join(allParts, `","`) + `"]}`
 	p := &larakit.Plugin{
 		Manifest: []byte(manifest),
-		Files:    fstest.MapFS{"ui.js": {Data: []byte("export default () => {}")}},
 	}
 	if err := p.Check(); err != nil {
 		t.Fatalf("expected all 21 replaceable parts to pass Check, got: %v", err)

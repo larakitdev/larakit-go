@@ -311,8 +311,6 @@ func pluginCopies(p *Panel, root string) []finding {
 		case plugin == nil:
 		case m.UI != "":
 			plugins = append(plugins, m)
-		case m.Script != "":
-			out = append(out, finding{1, fmt.Sprintf("The plugin %s draws with a plain script, which only the embedded UI loads: nothing of it shows on the panel's pages. Give it a ui folder (ui in its larakit.json).", m.Name)})
 		}
 	}
 	if len(plugins) == 0 {
