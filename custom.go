@@ -15,8 +15,9 @@ import (
 // componentsDir is where the application keeps the React components that Component names.
 const componentsDir = "resources/js/larakit/components"
 
-// LayoutParts are the parts of the panel's layout that Panel.Parts can give to the application's own component.
-var LayoutParts = []string{"brand", "nav", "topbar", "header", "empty", "pagination", "toast"}
+// LayoutParts are the parts of the panel's layout that Panel.Parts can give to the application's own component:
+// the brand and every part a plugin can replace. They are part of the protocol (protocol/conformance/parts.json).
+var LayoutParts = append([]string{"brand"}, Parts...)
 
 // componentName is whether name names a file under resources/js/larakit/components, such as OrderSection or
 // orders/Header.

@@ -18,16 +18,19 @@ import (
 )
 
 // inertiaClient is the test app with Inertia's middleware in the web group, as a new Laravel app has it.
-func inertiaClient(t *testing.T) *laraveltest.Client {
-	c := client(t, func(o *laravel.Options) {
-		before := o.Middleware
-		o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
-			if before != nil {
-				before(m, cfg)
-			}
-			m.Web.Append(inertia.Middleware{})
+// withInertia puts Inertia's middleware in the web group, as a new Laravel app has it.
+func withInertia(o *laravel.Options) {
+	before := o.Middleware
+	o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
+		if before != nil {
+			before(m, cfg)
 		}
-	})
+		m.Web.Append(inertia.Middleware{})
+	}
+}
+
+func inertiaClient(t *testing.T) *laraveltest.Client {
+	c := client(t, withInertia)
 	// Inertia's client asks for HTML, so field errors go back to the form rather than out as JSON.
 	return c.WithHeader("X-Inertia", "true").WithHeader("Accept", "text/html, application/xhtml+xml").WithoutRedirects()
 }
