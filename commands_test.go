@@ -86,8 +86,7 @@ func TestDoctorWarnsAboutAPanelWithoutAPolicy(t *testing.T) {
 	const warning = "The panel sends no Content-Security-Policy of its own"
 	doctor := func(env, csp string) *laraveltest.CommandResult {
 		o := app.Options()
-		workers(&o)
-		orderMigrations(&o)
+		testTables(&o)
 		o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 		o.Packages[0].(*larakit.Panel).CSP = csp
 		c := laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database(), "APP_ENV": env, "APP_DEBUG": "false"}), laraveltest.RefreshDatabase)

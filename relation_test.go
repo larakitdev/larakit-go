@@ -19,7 +19,15 @@ type Worker struct {
 	Boss   *Worker `model:"belongs_to"`
 }
 
-// PostgreSQL and MySQL are migrated once for all tests, so every client has this table.
+// testTables are the tables of the tests. PostgreSQL and MySQL are migrated once for all the tests of the package,
+// with the migrations of the first client, so every client has every table.
+func testTables(o *laravel.Options) {
+	workers(o)
+	orderMigrations(o)
+	o.Migrations = append(o.Migrations, db.Migration{Name: "9999_create_members", Run: createMembers})
+}
+
+// workers is a table of people and their bosses.
 func workers(o *laravel.Options) {
 	o.Migrations = append(o.Migrations, db.Migration{Name: "2026_12_03_000009_workers", Run: func(ctx context.Context) error {
 		if err := schema.Create(ctx, "workers", func(t *schema.Blueprint) {

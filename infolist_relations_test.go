@@ -518,7 +518,7 @@ func TestRelationManagerFullCRUDAndIsolation(t *testing.T) {
 				larakit.BadgeEntry("status", "Status"),
 			).
 			AllowViewRecord(func(_ context.Context, o *Order) bool {
-				return canViewOrder || o.ID != 2
+				return canViewOrder || o.Number != "ORD-200"
 			}).
 			Relations(
 				larakit.Relation[Order, OrderItem]("items", "Line Items", "order_id", itemsResource).Icon("list"),
