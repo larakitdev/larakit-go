@@ -131,7 +131,7 @@ func TestDoctorFindsPluginCopies(t *testing.T) {
 			}
 		}
 	}
-	says("1 The plugin Stars has no copy of its ui at resources/js/larakit/plugins/stars.")
+	says("1 The plugin Stars has no copy of its ui at resources/js/larakit/plugins/stars. Copy its ui folder there, with its larakit.json beside it: npx larakit plugin update stars")
 	write("resources/js/larakit/plugins/stars/index.tsx", "export default function stars() {}\n")
 	says("1 The plugin Stars has no copy of its ui")
 	write("resources/js/larakit/plugins/stars/larakit.json", `{"id":"other","version":"1.2.0"}`)
