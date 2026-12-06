@@ -72,6 +72,7 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 	}
 	route.Post(p.Path+"/preview", p.startPreview)
 	route.Delete(p.Path+"/preview", p.endPreview)
+	route.Post(p.Path+"/tenant", p.chooseTenant)
 	for _, pg := range p.Pages {
 		route.Get(p.Path+"/"+pg.name, func(r *web.Request) *web.Response {
 			if !pg.allowed(r) {
