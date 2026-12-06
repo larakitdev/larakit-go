@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -279,7 +280,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			}
 			return web.Redirect(login)
 		}
-		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path
+		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path+"/embedded"
 		if api && p.tenancy != nil {
 			var resp *web.Response
 			if r, resp = p.resolveTenancy(r); resp != nil {
@@ -291,10 +292,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
-			if api && r.Header.Get(previewHeader) != "" {
-				as, resp := p.preview(r, given)
+			if role := p.previewing(r, api); role != "" {
+				as, resp := p.preview(r, given, role)
 				if resp != nil {
 					return resp
+				}
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					// Nothing is saved while the panel is seen as a role.
+					if !api {
+						flash(r, "danger", say(r, "roles.previewOnly"))
+						return web.Back().WithStatus(http.StatusSeeOther)
+					}
+					return web.JSON(map[string]any{"message": say(r, "roles.previewOnly")}).WithStatus(403)
 				}
 				r = r.WithContext(context.WithValue(r, givenKey{}, as))
 			}
@@ -326,8 +335,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				return next(r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r})))
 			}))
 		}
-		route.Middleware(guard).Group(func(route *routing.Router) {
-			route.Get(p.Path, p.shell)
+		// An address under the JSON endpoints that is none of them is not found, as JSON, whoever asks.
+		route.Any(p.Path+"/api/{rest...}", func(*web.Request) *web.Response { return web.Abort(404) })
+		route.Middleware(guard, web.MiddlewareFunc(p.errorPages)).Group(func(route *routing.Router) {
+			// The embedded panel stays at an address of its own until it is removed (0.5).
+			route.Get(p.Path+"/embedded", p.shell)
 			route.Get(p.Path+"/api/panel", p.define)
 			route.Get(p.Path+"/api/search", p.search)
 			route.Get(p.Path+"/api/badges", p.badges)

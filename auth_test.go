@@ -59,6 +59,7 @@ func seedMembers(t *testing.T, ctx context.Context) {
 // authClient is the test panel with its own sign-in page, for members.
 func authClient(t *testing.T, change func(p *larakit.Panel)) (*laraveltest.Client, *mailtest.Fake) {
 	c := client(t, func(o *laravel.Options) {
+		withInertia(o)
 		p := o.Packages[0].(*larakit.Panel)
 		p.Access = func(r *web.Request) bool { return auth.Check(r) }
 		p.User, p.Logout = nil, nil
@@ -91,15 +92,10 @@ func TestAuthConformance(t *testing.T) {
 func TestGuestsGoToTheSignInPage(t *testing.T) {
 	c, _ := authClient(t, nil)
 	c.Get("/admin").AssertRedirect("/admin/login")
-	page := c.Get("/admin/login").AssertOK()
-	if body := page.Body; !strings.Contains(body, `data-auth="login"`) || !strings.Contains(body, `data-path="/admin"`) {
-		t.Errorf("the sign-in page is %s", body)
-	}
-	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
-		t.Errorf("the sign-in page's policy is %q", csp)
-	}
+	c.WithHeader("X-Inertia", "true").Get("/admin/login").AssertOK().AssertInertia(larakit.LoginPage).
+		AssertProp("auth.home", "/admin").AssertProp("auth.login", "/admin/login")
 	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertOK()
-	c.Get("/admin").AssertOK()
+	c.WithHeader("X-Inertia", "true").Get("/admin").AssertOK().AssertInertia(larakit.DashboardPage)
 	// Signed in, the sign-in page goes to the panel.
 	c.Get("/admin/login").AssertRedirect("/admin")
 	c.Post("/admin/logout", url.Values{}).AssertRedirect("/admin/login")
@@ -109,7 +105,7 @@ func TestGuestsGoToTheSignInPage(t *testing.T) {
 func TestTheSignInPageCanMove(t *testing.T) {
 	c, _ := authClient(t, func(p *larakit.Panel) { p.Auth.Path("/sign-in") })
 	c.Get("/admin").AssertRedirect("/sign-in")
-	c.Get("/sign-in").AssertOK()
+	c.WithHeader("X-Inertia", "true").Get("/sign-in").AssertOK().AssertInertia(larakit.LoginPage)
 	c.GetJSON("/admin/api/panel").AssertUnauthorized().AssertJSONPath("login", "/sign-in")
 }
 
@@ -127,7 +123,8 @@ func TestAPasswordIsResetByEmail(t *testing.T) {
 	if !strings.HasPrefix(link.Path, "/admin/reset-password/") || link.Query().Get("email") != "ada@example.com" {
 		t.Fatalf("the link is %s", link)
 	}
-	c.Get(link.RequestURI()).AssertOK()
+	c.WithHeader("X-Inertia", "true").Get(link.RequestURI()).AssertOK().AssertInertia(larakit.ResetPasswordPage).
+		AssertProp("email", "ada@example.com").AssertProp("token", strings.TrimPrefix(link.Path, "/admin/reset-password/"))
 	token := strings.TrimPrefix(link.Path, "/admin/reset-password/")
 	c.PostJSON("/admin/api/auth/reset", map[string]any{"email": "ada@example.com", "token": token, "password": "new-password", "password_confirmation": "new-password"}).
 		AssertOK().AssertJSONPath("redirect", "/admin/login")

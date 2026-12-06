@@ -1,11 +1,9 @@
 package larakit
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"net/mail"
 	"reflect"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
+	"go.laravel.com/inertia"
 	lmail "go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/rate"
@@ -263,37 +262,38 @@ func (a *AuthPages) profileRoutes(route *routing.Router, p *Panel) {
 	route.Post(p.Path+"/api/profile/password", a.savePassword)
 }
 
-// page is the page of a guest: the sign-in form, or the forms of a forgotten password.
+// page is the page of a guest, as an Inertia page: the sign-in form, or the forms of a forgotten password.
 func (a *AuthPages) page(kind string) func(r *web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
 		p := a.panel
 		if a.current(r) != nil && kind == "login" {
 			return web.Redirect(p.Path)
 		}
-		_, lang, dir, messages := p.resolveLocale(r)
-		icon := ""
-		if p.Favicon != "" {
-			icon = `<link rel="icon" href="` + html.EscapeString(p.Favicon) + `">`
+		props := inertia.Props{"auth": a.info(r)}
+		component := LoginPage
+		switch kind {
+		case "forgot":
+			component = ForgotPasswordPage
+		case "reset":
+			component = ResetPasswordPage
+			props["token"] = r.PathValue("token")
+			props["email"] = r.URL.Query().Get("email")
 		}
-		title := messages[map[string]string{"login": "auth.signIn", "forgot": "auth.forgotTitle", "reset": "auth.resetTitle"}[kind]]
-		return web.HTML(fmt.Sprintf(`<!doctype html><html lang="%s" dir="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · %s</title>%s<link rel="stylesheet" href="%s"></head><body><div id="larakit" data-path="%s" data-auth="%s" data-loading-delay="%d"></div><script type="module" src="%s"></script></body></html>`,
-			html.EscapeString(lang), dir, html.EscapeString(title), html.EscapeString(p.Name), icon, html.EscapeString(asset(r, "larakit", "style.css")),
-			p.Path, kind, p.layout.LoadingDelay, html.EscapeString(asset(r, "larakit", "app.js")))).
-			WithHeader("Cache-Control", "no-store").
-			WithHeader("Content-Security-Policy", cmp.Or(p.CSP, DefaultCSP)).
-			WithHeader("X-Frame-Options", "DENY").
-			WithHeader("Referrer-Policy", "same-origin").
-			WithHeader("X-Content-Type-Options", "nosniff")
+		return inertia.Render(component, props).WithHeader("Cache-Control", "no-store")
 	}
+}
+
+// info is what the pages of a guest show: the panel's name, look and language.
+func (a *AuthPages) info(r *web.Request) map[string]any {
+	p := a.panel
+	locale, _, dir, messages := p.resolveLocale(r)
+	return map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
+		"locale": locale, "dir": dir, "messages": messages, "login": a.login, "home": p.Path, "reset": !a.noReset}
 }
 
 // define is what the pages of a guest show: the panel's name, look and language.
 func (a *AuthPages) define(r *web.Request) *web.Response {
-	p := a.panel
-	locale, _, dir, messages := p.resolveLocale(r)
-	return web.JSON(map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
-		"locale": locale, "dir": dir, "messages": messages, "login": a.login, "home": p.Path, "reset": !a.noReset}).
-		WithHeader("Cache-Control", "no-store")
+	return web.JSON(a.info(r)).WithHeader("Cache-Control", "no-store")
 }
 
 type signInBody struct {

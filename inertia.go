@@ -8,8 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+
+	"go.laravel.com/config"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -21,23 +24,71 @@ import (
 // as a modal over the list. They answer with what the JSON endpoints answer, so every rule of those holds here
 // too. The pages need the application's inertia.Middleware in the web group.
 
-// IndexPage is the Inertia page component of a screen's list.
-const IndexPage = "larakit/Resource/Index"
+// The Inertia page components of the panel, which the application's thin files under resources/js/pages/larakit/
+// draw with @larakit/react.
+const (
+	// IndexPage is a screen's list, with a record's form or view as a modal over it.
+	IndexPage = "larakit/Resource/Index"
+	// DashboardPage is the panel's start: its widgets.
+	DashboardPage = "larakit/Dashboard"
+	// PanelPage is a page of the panel, a plugin's page or a page of a record.
+	PanelPage = "larakit/Page"
+	// ProfilePage is the profile of who is signed in.
+	ProfilePage = "larakit/Profile"
+	// ErrorPage is a 403, 404 or 500 inside the panel, drawn with the panel's menu.
+	ErrorPage = "larakit/Error"
+	// LoginPage, ForgotPasswordPage and ResetPasswordPage are Larakit's own pages for guests.
+	LoginPage          = "larakit/Auth/Login"
+	ForgotPasswordPage = "larakit/Auth/ForgotPassword"
+	ResetPasswordPage  = "larakit/Auth/ResetPassword"
+)
 
-// pageScreen is a screen that has a list and a form, which the Inertia pages draw.
-type pageScreen interface {
+// listScreen is a screen that has a list, which the Inertia pages draw.
+type listScreen interface {
 	Screen
 	index(r *web.Request) *web.Response
+	act(r *web.Request) *web.Response
+}
+
+// pageScreen is a screen that has a list and a form.
+type pageScreen interface {
+	listScreen
 	show(r *web.Request) *web.Response
 	store(r *web.Request) *web.Response
 	edit(r *web.Request) *web.Response
-	act(r *web.Request) *web.Response
 	canCreate(ctx context.Context) bool
 }
 
+// recordPaged is a screen whose records have pages of their own, such as /admin/posts/7/history.
+type recordPaged interface {
+	pagesOfRecord() []*Page
+	onRecord(page *Page, h func(p *Page, r *web.Request) *web.Response) func(r *web.Request) *web.Response
+}
+
 func (p *Panel) inertiaRoutes(route *routing.Router) {
+	route.Get(p.Path, p.dashboardPage)
+	if p.Auth != nil && !p.Auth.noProfile {
+		route.Get(p.Path+"/profile", func(r *web.Request) *web.Response { return p.render(r, ProfilePage, inertia.Props{}, nil) })
+	}
+	route.Post(p.Path+"/preview", p.startPreview)
+	route.Delete(p.Path+"/preview", p.endPreview)
+	for _, pg := range p.Pages {
+		route.Get(p.Path+"/"+pg.name, func(r *web.Request) *web.Response {
+			if !pg.allowed(r) {
+				return web.Abort(403)
+			}
+			return p.render(r, PanelPage, inertia.Props{"page": pg.define(r), "at": pg.name}, nil)
+		})
+	}
+	for _, plugin := range p.Plugins {
+		for _, pg := range plugin.Pages {
+			name := plugin.manifest.ID + "/" + pg.name
+			route.Get(p.Path+"/"+name+"/{rest...}", p.pluginPage(name, pg))
+			route.Get(p.Path+"/"+name, p.pluginPage(name, pg))
+		}
+	}
 	for _, s := range p.screens {
-		s, ok := s.(pageScreen)
+		s, ok := s.(listScreen)
 		if !ok {
 			continue
 		}
@@ -51,26 +102,6 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 			}
 		}
 		route.Get(base, seen(func(r *web.Request) *web.Response { return p.listPage(r, s, nil) }))
-		route.Get(base+"/create", seen(func(r *web.Request) *web.Response {
-			if !s.canCreate(r) {
-				return web.Abort(403)
-			}
-			return p.listPage(r, s, map[string]any{"mode": "create"})
-		}))
-		route.Get(base+"/{id}/edit", seen(func(r *web.Request) *web.Response {
-			res := s.show(r)
-			record, ok := answered(res)
-			if !ok {
-				return res
-			}
-			return p.listPage(r, s, map[string]any{"mode": "edit", "record": record})
-		}))
-		route.Post(base, seen(func(r *web.Request) *web.Response {
-			return p.saved(r, s, s.store(r), say(r, "table.created"))
-		}))
-		route.Put(base+"/{id}", seen(func(r *web.Request) *web.Response {
-			return p.saved(r, s, s.edit(r), say(r, "form.saved"))
-		}))
 		route.Post(base+"/{id}/actions/{action}", seen(func(r *web.Request) *web.Response {
 			res := s.act(r)
 			body, ok := answered(res)
@@ -84,11 +115,131 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 			flash(r, "success", cmp.Or(said.Message, say(r, "form.done")))
 			return web.Redirect(p.listURL(r, s)).WithStatus(http.StatusSeeOther)
 		}))
+		f, ok := s.(pageScreen)
+		if !ok {
+			continue
+		}
+		route.Get(base+"/create", seen(func(r *web.Request) *web.Response {
+			if !f.canCreate(r) {
+				return web.Abort(403)
+			}
+			return p.listPage(r, f, map[string]any{"mode": "create"})
+		}))
+		route.Get(base+"/{id}", seen(func(r *web.Request) *web.Response {
+			if view, _ := f.define(r)["view"].(bool); !view {
+				// Without a view, a record's address is its form.
+				at := base + "/" + url.PathEscape(r.PathValue("id")) + "/edit"
+				if q := r.URL.RawQuery; q != "" {
+					at += "?" + q
+				}
+				return web.Redirect(at)
+			}
+			return p.recordModal(r, f, "view")
+		}))
+		route.Get(base+"/{id}/edit", seen(func(r *web.Request) *web.Response { return p.recordModal(r, f, "edit") }))
+		route.Post(base, seen(func(r *web.Request) *web.Response {
+			return p.saved(r, f, f.store(r), say(r, "table.created"))
+		}))
+		route.Put(base+"/{id}", seen(func(r *web.Request) *web.Response {
+			return p.saved(r, f, f.edit(r), say(r, "form.saved"))
+		}))
+		if rp, ok := s.(recordPaged); ok {
+			for _, pg := range rp.pagesOfRecord() {
+				route.Get(base+"/{id}/"+pg.name, seen(rp.onRecord(pg, func(pg *Page, r *web.Request) *web.Response {
+					res := f.show(r)
+					if _, ok := answered(res); !ok {
+						return res
+					}
+					id := r.PathValue("id")
+					return p.render(r, PanelPage, inertia.Props{
+						"page":   pg.define(r),
+						"at":     s.key() + "/" + url.PathEscape(id) + "/pages/" + pg.name,
+						"back":   map[string]any{"href": base, "label": screenLabel(f, r)},
+						"record": id,
+					}, nil)
+				})))
+			}
+		}
+	}
+	// Any other address in the panel is not found, drawn as the panel's own page.
+	route.Any(p.Path+"/{rest...}", func(*web.Request) *web.Response { return web.Abort(404) })
+}
+
+// screenLabel is what a screen is called, as its definition says.
+func screenLabel(s Screen, r *web.Request) string {
+	label, _ := s.define(r)["label"].(string)
+	return label
+}
+
+// recordModal is the list with a record open over it, to edit or to view.
+func (p *Panel) recordModal(r *web.Request, s pageScreen, mode string) *web.Response {
+	res := s.show(r)
+	record, ok := answered(res)
+	if !ok {
+		return res
+	}
+	return p.listPage(r, s, map[string]any{"mode": mode, "record": record})
+}
+
+// dashboardPage is the panel's start: the dashboard's widgets, or the first screen when there are none.
+func (p *Panel) dashboardPage(r *web.Request) *web.Response {
+	def := p.definition(r)
+	widgets, _ := def["dashboard"].([]map[string]any)
+	if len(widgets) == 0 {
+		if menu, _ := panelProp(p.Path, def)["menu"].([]map[string]any); len(menu) > 0 {
+			return web.Redirect(menu[0]["href"].(string))
+		}
+		widgets = []map[string]any{}
+	}
+	return p.render(r, DashboardPage, inertia.Props{"dashboard": widgets}, def)
+}
+
+// pluginPage is a plugin's page. Its drawing comes with the plugin's npm package (plugins 2); until then the page
+// says so.
+func (p *Panel) pluginPage(name string, pg *Page) func(r *web.Request) *web.Response {
+	return func(r *web.Request) *web.Response {
+		if !pg.allowed(r) {
+			return web.Abort(403)
+		}
+		return p.render(r, PanelPage, inertia.Props{"page": map[string]any{"type": name, "label": pg.label, "icon": pg.icon, "group": pg.group}, "at": "plugins/" + name}, nil)
 	}
 }
 
+// render is one of the panel's Inertia pages, with the panel as the larakit prop. def is the panel's definition
+// when the handler has it already.
+func (p *Panel) render(r *web.Request, component string, props inertia.Props, def map[string]any) *web.Response {
+	if asked(r, component)("larakit") {
+		if def == nil {
+			def = p.definition(r)
+		}
+		props["larakit"] = once("larakit", panelProp(p.Path, def))
+	}
+	props["path"] = p.Path
+	return inertia.Render(component, props)
+}
+
+// errorPages draws a 403, 404 or 500 of a page in the panel as the panel's own page, with its menu. The JSON
+// endpoints answer as before, and a failure in debug mode keeps Laravel's page.
+func (p *Panel) errorPages(r *web.Request, next web.Next) *web.Response {
+	res := next(r)
+	cause := res.Cause()
+	switch {
+	case cause == nil, res.Status != 403 && res.Status != 404 && res.Status < 500, r.ExpectsJSON(),
+		strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.Method != http.MethodGet && r.Method != http.MethodHead:
+		return res
+	case res.Status >= 500 && config.From(r).App.Debug:
+		return res
+	}
+	status := res.Status
+	if status > 500 {
+		status = 500
+	}
+	page := p.render(r, ErrorPage, inertia.Props{"status": status}, nil)
+	return page.WithStatus(status)
+}
+
 // listPage is the list of a screen, with the form open over it when modal is given.
-func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *web.Response {
+func (p *Panel) listPage(r *web.Request, s listScreen, modal map[string]any) *web.Response {
 	res := s.index(r)
 	table, ok := answered(res)
 	if !ok {
@@ -101,7 +252,7 @@ func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *we
 	}
 	// The panel and the screen change only with a deploy, a permission or the language, so a partial reload of
 	// the table leaves them out, and a visit to another page sends them only to a browser that doesn't hold them.
-	wanted := asked(r)
+	wanted := asked(r, IndexPage)
 	if wanted("larakit") {
 		props["larakit"] = once("larakit", panelProp(p.Path, p.definition(r)))
 	}
@@ -182,8 +333,8 @@ func once(name string, value any) *inertia.Prop {
 }
 
 // asked reports whether the page is to carry a prop: a partial reload names the props it wants.
-func asked(r *web.Request) func(string) bool {
-	if r.Header.Get("X-Inertia-Partial-Component") != IndexPage {
+func asked(r *web.Request, component string) func(string) bool {
+	if r.Header.Get("X-Inertia-Partial-Component") != component {
 		return func(string) bool { return true }
 	}
 	only := strings.Split(r.Header.Get("X-Inertia-Partial-Data"), ",")
@@ -210,7 +361,7 @@ func (p *Panel) saved(r *web.Request, s pageScreen, res *web.Response, message s
 }
 
 // listURL is the list the visitor came from, with its search, sort, filters and page.
-func (p *Panel) listURL(r *web.Request, s pageScreen) string {
+func (p *Panel) listURL(r *web.Request, s listScreen) string {
 	at := p.Path + "/" + s.key()
 	if q := r.URL.RawQuery; q != "" {
 		return at + "?" + q

@@ -78,6 +78,11 @@ func TestRoleConformance(t *testing.T) {
 	runCases(t, "../protocol/conformance/roles.json", roleClient(t))
 }
 
+// A role's preview is kept in the session: started and ended at {p}/preview, it holds for every request between.
+func TestPreviewConformance(t *testing.T) {
+	runCases(t, "../protocol/conformance/preview.json", roleClient(t))
+}
+
 // TestAttacks tries what someone might do to get more than they were given.
 func TestAttacks(t *testing.T) {
 	runCases(t, "../protocol/conformance/attacks.json", roleClient(t))
@@ -218,7 +223,7 @@ func TestAccessIsEnforcedOnEveryRoute(t *testing.T) {
 
 func TestSecurityHeaders(t *testing.T) {
 	c := client(t, nil)
-	page := c.Get("/admin").AssertOK()
+	page := c.Get("/admin/embedded").AssertOK()
 	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self'") {
 		t.Errorf("the page's policy is %q", csp)
 	}
@@ -288,7 +293,7 @@ func TestThemeNamesMatchTheProtocol(t *testing.T) {
 
 func TestFilesHaveVersionedAddresses(t *testing.T) {
 	c := client(t, nil)
-	page := c.Get("/admin").AssertOK()
+	page := c.Get("/admin/embedded").AssertOK()
 	if got := page.Header.Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("page: Cache-Control %q", got)
 	}

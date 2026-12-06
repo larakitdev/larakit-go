@@ -52,7 +52,7 @@ func TestBarCanBeEmpty(t *testing.T) {
 	if got := dig(c.GetJSON("/admin/api/notifications").AssertOK().JSON[any](), "data.0.href"); got != "" {
 		t.Error(got)
 	}
-	if page := string(c.Get("/admin").AssertOK().Body); !strings.Contains(page, `<link rel="icon" href="/a&amp;b.png">`) {
+	if page := string(c.Get("/admin/embedded").AssertOK().Body); !strings.Contains(page, `<link rel="icon" href="/a&amp;b.png">`) {
 		t.Error(page)
 	}
 }
