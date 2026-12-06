@@ -270,6 +270,17 @@ func componentFiles(p *Panel, dir string) []finding {
 			names, pages = append(names, pg.component), append(pages, "page "+pg.name)
 		}
 	}
+	// A resource's page component draws that page of the resource.
+	for _, s := range p.screens {
+		if s, ok := s.(interface{ ownPages() map[string]string }); ok {
+			own := s.ownPages()
+			for _, page := range ResourcePages {
+				if own[page] != "" {
+					names, pages = append(names, own[page]), append(pages, page+" page of "+s.(interface{ key() string }).key())
+				}
+			}
+		}
+	}
 	// A widget's component draws all of the widget.
 	widgets := slices.Clone(p.widgets)
 	for _, pg := range p.Pages {

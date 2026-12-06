@@ -185,6 +185,7 @@ func Posts() *larakit.Resource[Post] {
 			larakit.Image("cover", "Cover").Toggleable(),
 		).
 		Viewable().
+		PageComponent("edit", "posts/Edit").
 		Form(fill, larakit.Tabs(larakit.Tab("Post",
 			larakit.TextInput("title", "Title"),
 			larakit.SelectFrom[User]("user_id", "Author", "name", nil).Default("1").

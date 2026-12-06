@@ -207,3 +207,41 @@ func TestDoctorFindsAPageComponent(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// A resource's own pages can each be drawn by the application's component, named like a part's.
+func TestResourcePageComponentsAreChecked(t *testing.T) {
+	type note struct{ ID int }
+	for _, tc := range []struct {
+		res  *Resource[note]
+		want string
+	}{
+		{For[note]("notes", "Notes").PageComponent("list", "notes/List").PageComponent("edit", "notes/Edit").PageComponent("create", "notes/Create"), ""},
+		{For[note]("notes", "Notes").Viewable().PageComponent("view", "notes/View"), ""},
+		{For[note]("notes", "Notes").PageComponent("index", "notes/List"), `notes: there is no page "index" of a resource; there are list, create, edit, view`},
+		{For[note]("notes", "Notes").PageComponent("edit", ""), "notes: page edit: name its component"},
+		{For[note]("notes", "Notes").PageComponent("edit", "../Edit"), `notes: page edit: the component "../Edit" is not a path under resources/js/larakit/components`},
+		{For[note]("notes", "Notes").PageComponent("view", "notes/View"), "notes: page view: the resource has no view page; make it Viewable"},
+	} {
+		err := tc.res.checkPageComponents()
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("got %v, want %q", err, tc.want)
+		}
+	}
+	def := For[note]("notes", "Notes").PageComponent("edit", "notes/Edit").define(context.Background())
+	if got, _ := def["pageComponents"].(map[string]string); got["edit"] != "notes/Edit" {
+		t.Errorf("the definition is %v", def["pageComponents"])
+	}
+	if _, ok := For[note]("notes", "Notes").define(context.Background())["pageComponents"]; ok {
+		t.Error("a resource without page components says so")
+	}
+}
+
+// larakit:doctor says when the file of a resource page's component is missing.
+func TestDoctorFindsAResourcePageComponent(t *testing.T) {
+	type note struct{ ID int }
+	p := &Panel{screens: []Screen{For[note]("notes", "Notes").PageComponent("edit", "notes/Edit")}}
+	got := componentFiles(p, t.TempDir())
+	if len(got) != 1 || got[0].level != 2 || !strings.Contains(got[0].message, "notes/Edit.tsx is missing, which draws the edit page of notes.") {
+		t.Fatalf("got %+v", got)
+	}
+}
