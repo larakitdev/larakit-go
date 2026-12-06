@@ -60,28 +60,33 @@ func seedMembers(t *testing.T, ctx context.Context) {
 func authClient(t *testing.T, change func(p *larakit.Panel)) (*laraveltest.Client, *mailtest.Fake) {
 	c := client(t, func(o *laravel.Options) {
 		withInertia(o)
-		p := o.Packages[0].(*larakit.Panel)
-		p.Access = func(r *web.Request) bool { return auth.Check(r) }
-		p.User, p.Logout = nil, nil
-		p.Auth = larakit.Auth[Member]()
-		if change != nil {
-			change(p)
-		}
-		o.Migrations = append(o.Migrations, db.Migration{Name: "9999_create_members", Run: createMembers})
-		middleware := o.Middleware
-		o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
-			if middleware != nil {
-				middleware(m, cfg)
-			}
-			m.Web.Append(auth.Session[Member]{})
-		}
-		if o.Config == nil {
-			o.Config = laraveltest.Config()
-		}
-		o.Config.Hashing.Rounds = hash.MinRounds
+		withAuth(o, change)
 	})
 	seedMembers(t, c.Context())
 	return c, mailtest.New(c)
+}
+
+// withAuth gives the test panel its own sign-in page, for members.
+func withAuth(o *laravel.Options, change func(p *larakit.Panel)) {
+	p := o.Packages[0].(*larakit.Panel)
+	p.Access = func(r *web.Request) bool { return auth.Check(r) }
+	p.User, p.Logout = nil, nil
+	p.Auth = larakit.Auth[Member]()
+	if change != nil {
+		change(p)
+	}
+	o.Migrations = append(o.Migrations, db.Migration{Name: "9999_create_members", Run: createMembers})
+	middleware := o.Middleware
+	o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
+		if middleware != nil {
+			middleware(m, cfg)
+		}
+		m.Web.Append(auth.Session[Member]{})
+	}
+	if o.Config == nil {
+		o.Config = laraveltest.Config()
+	}
+	o.Config.Hashing.Rounds = hash.MinRounds
 }
 
 func TestAuthConformance(t *testing.T) {

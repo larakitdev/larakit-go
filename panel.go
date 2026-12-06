@@ -47,9 +47,6 @@ type Screen interface {
 	badge(ctx context.Context) (int, error)
 }
 
-// DefaultCSP is the policy of the panel's page: only its own scripts, and nothing may frame it.
-const DefaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-
 // Panel is a Laravel package that serves an admin panel.
 type Panel struct {
 	Name string
@@ -65,8 +62,9 @@ type Panel struct {
 	// Auth gives the panel its own sign-in page, password reset and profile: larakit.Auth[models.User]().
 	// Guests then go to its sign-in page, and Login is not needed.
 	Auth *AuthPages
-	// CSP replaces the Content-Security-Policy of the panel's page, which is [DefaultCSP].
-	// "-" sends none. Widen it, such as for images of another site, rather than drop it.
+	// CSP is a Content-Security-Policy that every answer of the panel carries, unless it has one already. Larakit
+	// sends none by default: the panel's pages are drawn by the application's root view and Vite bundle, so the
+	// policy is the application's, here or in its own middleware. larakit:doctor warns in production when it is empty.
 	CSP string
 	// Parts draws parts of the layout with the application's own React components, such as
 	// {"brand": "PanelBrand"} for resources/js/larakit/components/PanelBrand.tsx. The parts are [LayoutParts].
@@ -265,6 +263,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
+	// Global, so that every answer of the panel has them, whoever drew it: see securityHeaders. Appended, so inside
+	// the framework's middleware.SecurityHeaders, whose X-Frame-Options: SAMEORIGIN would otherwise come first.
+	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(web.MiddlewareFunc(p.securityHeaders)) })
 	// Before the application's own web middleware, so outside its inertia.Middleware: see errorPages.
 	app.Middleware(func(m *laravel.Middleware) { m.Web.Append(web.MiddlewareFunc(errorFallback)) })
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
@@ -282,7 +283,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			}
 			return web.Redirect(login)
 		}
-		api, page := strings.HasPrefix(r.URL.Path, p.Path+"/api/"), strings.TrimSuffix(r.URL.Path, "/") == p.Path+"/embedded"
+		api := strings.HasPrefix(r.URL.Path, p.Path+"/api/")
 		if p.tenancy != nil {
 			var resp *web.Response
 			if r, resp = p.resolveTenancy(r, api); resp != nil {
@@ -316,23 +317,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				r = r.WithContext(context.WithValue(r, givenKey{}, as))
 			}
 		}
-		res := next(r)
-		set := func(key, value string) {
-			if res.Header.Get(key) == "" {
-				res.Header.Set(key, value)
-			}
-		}
-		set("X-Content-Type-Options", "nosniff")
-		set("Referrer-Policy", "same-origin")
-		set("X-Frame-Options", "DENY")
-		if csp := cmp.Or(p.CSP, DefaultCSP); page && csp != "-" {
-			set("Content-Security-Policy", csp)
-		}
-		if api {
-			// What an admin saw is not kept on a shared computer.
-			set("Cache-Control", "no-store")
-		}
-		return res
+		return next(r)
 	})
 	app.Web(func(route *routing.Router, _ *config.Config) {
 		if p.Logout != nil || p.Auth != nil {

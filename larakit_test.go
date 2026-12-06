@@ -17,6 +17,7 @@ import (
 	larakit "github.com/larakitdev/larakit-go"
 	"github.com/larakitdev/larakit-go/internal/testapp/app"
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
@@ -239,15 +240,27 @@ func TestAccessIsEnforcedOnEveryRoute(t *testing.T) {
 	c.PostJSON("/admin/api/posts/2/actions/delete", map[string]any{}).AssertStatus(http.StatusForbidden)
 }
 
-func TestSecurityHeaders(t *testing.T) {
-	c := client(t, nil)
-	page := c.Get("/admin/embedded").AssertOK()
-	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self'") {
-		t.Errorf("the page's policy is %q", csp)
-	}
-	api := c.GetJSON("/admin/api/posts").AssertOK()
-	for key, want := range map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": ""} {
-		if got := api.Header.Get(key); got != want {
+// The panel's headers come with every answer (conformance/headers.json); a policy the application sets itself wins
+// over the panel's.
+func TestSecurityHeadersKeepTheApplicationsPolicy(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		withInertia(o)
+		o.Packages[0].(*larakit.Panel).CSP = "default-src 'self'"
+		before := o.Middleware
+		o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
+			if before != nil {
+				before(m, cfg)
+			}
+			m.Web.Append(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+				res := next(r)
+				res.Header.Set("Content-Security-Policy", "default-src 'none'")
+				return res
+			}))
+		}
+	})
+	res := c.WithHeader("X-Inertia", "true").Get("/admin/posts").AssertOK()
+	for key, want := range map[string]string{"Content-Security-Policy": "default-src 'none'", "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex"} {
+		if got := res.Header.Get(key); got != want {
 			t.Errorf("%s is %q, want %q", key, got, want)
 		}
 	}
