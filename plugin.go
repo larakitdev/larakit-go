@@ -17,8 +17,9 @@ import (
 // Plugin adds to a panel. Only Manifest is required. New parts may be added to this
 // struct later, so name the fields you set.
 //
-// A plugin is a Go module and, when it draws anything in the browser, an npm package that larakit.json names
-// with npm. The application installs both and passes the npm package to larakit({ plugins }) in app.tsx.
+// A plugin is a Go module. What it draws in the browser is React code in a folder of the module that larakit.json
+// names with ui. The application copies that folder to resources/js/larakit/plugins/{id}, with larakit.json beside
+// it, and passes it to larakit({ plugins }) in app.tsx; its Vite builds it with the rest.
 //
 // A plugin is ordinary code: it can do whatever the application can. Install only
 // plugins you trust. The permissions in a manifest inform people, they don't limit code.
@@ -26,7 +27,7 @@ type Plugin struct {
 	// Manifest is the plugin's larakit.json, see protocol/plugin.schema.json.
 	Manifest []byte
 	// Files has the script and style that the manifest names for the embedded UI. A plugin that draws with
-	// its npm package needs none.
+	// its ui folder needs none.
 	Files     fs.FS
 	Screens   []Screen
 	Dashboard []*Widget
@@ -52,7 +53,7 @@ type manifest struct {
 	Version   string   `json:"version"`
 	Protocol  int      `json:"protocol"`
 	Languages []string `json:"languages"`
-	Npm       string   `json:"npm"`
+	UI        string   `json:"ui"`
 	Script    string   `json:"script"`
 	Style     string   `json:"style"`
 	Columns   []string `json:"columns"`
@@ -67,8 +68,8 @@ type manifest struct {
 var (
 	validType = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 	validFile = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
-	// validNpm is a name that npm takes for a new package: lowercase, with or without a scope.
-	validNpm = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`)
+	// validUI is a folder below the plugin's larakit.json, such as ui or web/ui: no .., no leading /.
+	validUI = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$`)
 )
 
 func (p *Plugin) prepare() error {
@@ -106,20 +107,20 @@ func (p *Plugin) prepare() error {
 			return fail("the file %s is missing", file)
 		}
 	}
-	if m.Npm != "" && (len(m.Npm) > 214 || !validNpm.MatchString(m.Npm)) {
-		return fail("%q is not an npm package name, such as @larakit/plugin-stars", m.Npm)
+	if m.UI != "" && (len(m.UI) > 200 || !validUI.MatchString(m.UI)) {
+		return fail("ui %q is not a folder below larakit.json, such as ui", m.UI)
 	}
-	// What the plugin draws comes with its npm package (or, until the embedded UI goes, its script).
-	drawn := m.Npm != "" || m.Script != ""
+	// What the plugin draws comes with its ui folder (or, until the embedded UI goes, its script).
+	drawn := m.UI != "" || m.Script != ""
 	components := slices.Concat(m.Columns, m.Fields, m.Widgets, m.Pages, m.Bars)
 	if len(components) > 0 && !drawn {
-		return fail("larakit.json has columns, fields, widgets, pages or bars, but no npm package")
+		return fail("larakit.json has columns, fields, widgets, pages or bars, but no ui")
 	}
 	if len(m.Replaces) > 0 && !drawn {
-		return fail("larakit.json replaces parts, but has no npm package")
+		return fail("larakit.json replaces parts, but has no ui")
 	}
 	if len(m.Hooks) > 0 && !drawn {
-		return fail("larakit.json has hooks, but no npm package")
+		return fail("larakit.json has hooks, but no ui")
 	}
 	for i, part := range m.Replaces {
 		if !slices.Contains(Parts, part) {

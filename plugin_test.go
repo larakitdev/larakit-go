@@ -72,9 +72,10 @@ func TestPluginsAreChecked(t *testing.T) {
 		"language":   {Plugins: []*larakit.Plugin{changed(t, "languages", []string{"rust"})}},
 		"file":       {Plugins: []*larakit.Plugin{changed(t, "script", "gone.js")}},
 		"path":       {Plugins: []*larakit.Plugin{changed(t, "script", "../plugin.js")}},
-		"no package": {Plugins: []*larakit.Plugin{with(changed(t, "script", ""), func(p *larakit.Plugin) { p.Manifest = changedIn(t, p.Manifest, "npm", "") })}},
-		"npm name":   {Plugins: []*larakit.Plugin{changed(t, "npm", "Stars Plugin")}},
-		"npm scope":  {Plugins: []*larakit.Plugin{changed(t, "npm", "@/stars")}},
+		"no ui":      {Plugins: []*larakit.Plugin{with(changed(t, "script", ""), func(p *larakit.Plugin) { p.Manifest = changedIn(t, p.Manifest, "ui", "") })}},
+		"ui up":      {Plugins: []*larakit.Plugin{changed(t, "ui", "../ui")}},
+		"ui root":    {Plugins: []*larakit.Plugin{changed(t, "ui", "/ui")}},
+		"ui dots":    {Plugins: []*larakit.Plugin{changed(t, "ui", "web/../../x")}},
 		"component":  {Plugins: []*larakit.Plugin{changed(t, "columns", []string{"a/b"})}},
 		"no files":   {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = nil })}},
 		"folder":     {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) { p.Files = fstest.MapFS{"plugin.js/x": {}, "plugin.css": {}} })}},
@@ -138,18 +139,18 @@ func TestPluginsAreChecked(t *testing.T) {
 }
 
 // Plugins may replace the same part: the application's larakit({ plugins }) says which one draws it. A plugin that
-// draws with its npm package needs no files.
+// draws with its ui folder needs no files.
 func TestPluginsReplaceAPartTogether(t *testing.T) {
-	npm := func(id string) *larakit.Plugin {
-		return &larakit.Plugin{Manifest: []byte(`{"id":"` + id + `","name":"x","version":"1","protocol":1,"languages":["go"],"npm":"@acme/` + id + `","replaces":["nav"],"hooks":["topbar.end"]}`)}
+	ui := func(id string) *larakit.Plugin {
+		return &larakit.Plugin{Manifest: []byte(`{"id":"` + id + `","name":"x","version":"1","protocol":1,"languages":["go"],"ui":"web/ui","replaces":["nav"],"hooks":["topbar.end"]}`)}
 	}
-	for name, plugins := range map[string][]*larakit.Plugin{"embedded": {replacing("a"), replacing("b")}, "npm": {npm("a"), npm("b")}} {
+	for name, plugins := range map[string][]*larakit.Plugin{"embedded": {replacing("a"), replacing("b")}, "ui": {ui("a"), ui("b")}} {
 		panel := larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Plugins: plugins}
 		if err := panel.Check(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := npm("a").Check(); err != nil {
+	if err := ui("a").Check(); err != nil {
 		t.Error(err)
 	}
 }

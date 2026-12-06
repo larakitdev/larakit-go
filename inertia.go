@@ -196,7 +196,7 @@ func (p *Panel) dashboardPage(r *web.Request) *web.Response {
 	return p.render(r, DashboardPage, inertia.Props{"dashboard": widgets}, def)
 }
 
-// pluginPage is a plugin's page, which the plugin's npm package draws. Its data comes with the page, so the server
+// pluginPage is a plugin's page, which the plugin's ui draws. Its data comes with the page, so the server
 // draws it too; what follows the page in the address is rest.
 func (p *Panel) pluginPage(name string, pg *Page) func(r *web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
@@ -367,7 +367,7 @@ func panelProp(path string, def map[string]any) map[string]any {
 	return out
 }
 
-// pluginsProp is what the browser needs of the panel's plugins: which npm package draws each, and the parts, bars
+// pluginsProp is what the browser needs of the panel's plugins: whether each has a ui that draws it, and the parts, bars
 // and hooks it draws. The embedded UI's script and style stay in GET {p}/api/panel.
 func pluginsProp(def map[string]any) []map[string]any {
 	out := []map[string]any{}
@@ -378,9 +378,8 @@ func pluginsProp(def map[string]any) []map[string]any {
 		if hooks, ok := plugin["hooks"].([]string); ok {
 			entry["hooks"] = hooks
 		}
-		if npm, ok := plugin["npm"].(string); ok {
-			entry["npm"] = npm
-		}
+		ui, _ := plugin["ui"].(bool)
+		entry["ui"] = ui
 		out = append(out, entry)
 	}
 	return out

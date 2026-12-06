@@ -73,7 +73,7 @@ func TestLayoutPartsConform(t *testing.T) {
 		for i, parts := range c.Replaces {
 			id := fmt.Sprintf("p%d", i+1)
 			replaces, _ := json.Marshal(parts)
-			manifest := `{"id":"` + id + `","name":"P` + id[1:] + `","version":"1","protocol":1,"languages":["go","rust"],"npm":"@acme/` + id + `","replaces":` + string(replaces) + `}`
+			manifest := `{"id":"` + id + `","name":"P` + id[1:] + `","version":"1","protocol":1,"languages":["go","rust"],"ui":"ui","replaces":` + string(replaces) + `}`
 			panel.Plugins = append(panel.Plugins, &Plugin{Manifest: []byte(manifest)})
 		}
 		err := panel.Check()

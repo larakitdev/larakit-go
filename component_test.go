@@ -99,10 +99,10 @@ func TestDoctorFindsMissingComponents(t *testing.T) {
 	}
 }
 
-// larakit:doctor finds a plugin whose npm package the application doesn't have, doesn't import or has in another
-// version.
-func TestDoctorFindsPluginPackages(t *testing.T) {
-	plugin := &Plugin{Manifest: []byte(`{"id":"stars","name":"Stars","version":"1.2.0","protocol":1,"languages":["go"],"npm":"@acme/stars","columns":["stars"]}`)}
+// larakit:doctor finds a plugin whose ui the application hasn't copied, has copied in another version or doesn't
+// import.
+func TestDoctorFindsPluginCopies(t *testing.T) {
+	plugin := &Plugin{Manifest: []byte(`{"id":"stars","name":"Stars","version":"1.2.0","protocol":1,"languages":["go"],"ui":"ui","columns":["stars"]}`)}
 	p := &Panel{Plugins: []*Plugin{plugin, {Manifest: []byte(`{"id":"plain","name":"Plain","version":"1","protocol":1,"languages":["go"]}`)}}}
 	if _, _, err := p.plugins(); err != nil {
 		t.Fatal(err)
@@ -118,32 +118,43 @@ func TestDoctorFindsPluginPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	says := func(level int, words string) {
+	says := func(want ...string) {
 		t.Helper()
-		got := pluginPackages(p, dir)
-		if len(got) != 1 || got[0].level != level || !strings.Contains(got[0].message, words) {
-			t.Fatalf("want %d %q, got %+v", level, words, got)
+		got := pluginCopies(p, dir)
+		if len(got) != len(want) {
+			t.Fatalf("want %q, got %+v", want, got)
+		}
+		for i, w := range want {
+			level := int(w[0] - '0')
+			if got[i].level != level || !strings.Contains(got[i].message, w[2:]) {
+				t.Fatalf("want %q, got %+v", want, got)
+			}
 		}
 	}
-	says(1, "There is no package.json")
-	write("package.json", `{"dependencies":{"react":"^19"}}`)
-	says(2, "package.json doesn't have. Run npm install @acme/stars.")
-	write("package.json", `{"devDependencies":{"@acme/stars":"^1.2.0"}}`)
-	says(2, "No file in resources/js imports @acme/stars")
-	write("resources/js/app.tsx", "import { larakit } from '@larakit/react';\nimport stars from '@acme/stars';\nlarakit({ plugins: [stars()] });\n")
-	says(1, "not installed in node_modules")
-	write("node_modules/@acme/stars/package.json", `{"version":"1.1.0"}`)
-	says(1, "is version 1.1.0 in node_modules, the plugin Stars is 1.2.0")
-	write("node_modules/@acme/stars/package.json", `{"version":"1.2.0"}`)
-	says(0, "The npm package of the plugin is installed and imported.")
-	if pluginPackages(&Panel{}, dir) != nil {
+	says("1 The plugin Stars has no copy of its ui at resources/js/larakit/plugins/stars.")
+	write("resources/js/larakit/plugins/stars/index.tsx", "export default function stars() {}\n")
+	says("1 The plugin Stars has no copy of its ui")
+	write("resources/js/larakit/plugins/stars/larakit.json", `{"id":"other","version":"1.2.0"}`)
+	says("1 resources/js/larakit/plugins/stars/larakit.json is not the plugin Stars's.")
+	write("resources/js/larakit/plugins/stars/larakit.json", `{"id":"stars","version":"1.1.0"}`)
+	// The copy's own files don't count as importing it.
+	write("resources/js/larakit/plugins/stars/more.tsx", "import x from '../../plugins/stars';\n")
+	says("1 is version 1.1.0, the plugin is 1.2.0", "2 No file in resources/js imports ./larakit/plugins/stars")
+	write("resources/js/larakit/plugins/stars/larakit.json", `{"id":"stars","version":"1.2.0"}`)
+	write("resources/js/app.tsx", "import { larakit } from '@larakit/react';\nimport stars from './larakit/plugins/stars';\nlarakit({ plugins: [stars()] });\n")
+	says("0 The ui of the plugin is copied and imported.")
+	write("resources/js/app.tsx", "import stars from \"./larakit/plugins/stars/index.tsx\";\n")
+	says("0 The ui of the plugin is copied and imported.")
+	write("resources/js/app.tsx", "import stars from './larakit/plugins/starsx';\n")
+	says("2 No file in resources/js imports ./larakit/plugins/stars")
+	if pluginCopies(&Panel{}, dir) != nil {
 		t.Error("a panel without plugins has nothing to say")
 	}
 	plain := &Panel{Plugins: []*Plugin{{Manifest: []byte(`{"id":"themes","name":"Themes","version":"1","protocol":1,"languages":["go"],"script":"plugin.js","bars":["picker"]}`), Files: fstest.MapFS{"plugin.js": {}}}}}
 	if _, _, err := plain.plugins(); err != nil {
 		t.Fatal(err)
 	}
-	if got := pluginPackages(plain, dir); len(got) != 1 || got[0].level != 1 || !strings.Contains(got[0].message, "The plugin Themes draws with a plain script") {
+	if got := pluginCopies(plain, dir); len(got) != 1 || got[0].level != 1 || !strings.Contains(got[0].message, "The plugin Themes draws with a plain script") {
 		t.Errorf("got %+v", got)
 	}
 }
