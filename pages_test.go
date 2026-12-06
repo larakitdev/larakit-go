@@ -24,6 +24,7 @@ func TestPagesConformance(t *testing.T) {
 		Name    string            `json:"name"`
 		Path    string            `json:"path"`
 		Headers map[string]string `json:"headers,omitempty"`
+		Status  int               `json:"status,omitempty"`
 		Page    any               `json:"page"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
@@ -36,7 +37,11 @@ func TestPagesConformance(t *testing.T) {
 		for key, value := range cs.Headers {
 			req = req.WithHeader(key, strings.ReplaceAll(value, "$once", held))
 		}
-		res := req.Get("/admin" + cs.Path).AssertOK()
+		status := cs.Status
+		if status == 0 {
+			status = 200
+		}
+		res := req.Get("/admin" + cs.Path).AssertStatus(status)
 		if err := conforms(t, "pages.schema.json", []byte(res.Body)); err != nil {
 			t.Errorf("%s: the page doesn't follow pages.schema.json: %v", cs.Name, err)
 		}
@@ -70,7 +75,7 @@ var (
 )
 
 // maskPage replaces what differs from one run to the next: times, a record's version, the hash of an asset and
-// the fingerprint in a once prop's key.
+// the fingerprint in a once prop's key. The application's head is left out.
 func maskPage(value any, key string) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -78,6 +83,11 @@ func maskPage(value any, key string) any {
 		for k, item := range v {
 			if key == "onceProps" {
 				k = fingerprint.ReplaceAllString(k, "$1:*")
+			}
+			if key == "props" && k == "head" {
+				// The head is the application's own shared prop, and its title follows the framework.
+				out[k] = "*"
+				continue
 			}
 			out[k] = maskPage(item, k)
 		}

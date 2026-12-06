@@ -668,3 +668,6 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 }
 
 func (s *Resource[T]) key() string { return s.name }
+
+// pagesOfRecord are the pages each record has, such as /admin/posts/7/history.
+func (s *Resource[T]) pagesOfRecord() []*Page { return s.pages }
