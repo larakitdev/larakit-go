@@ -122,3 +122,22 @@ func execAction[T any](r *web.Request, actions []action.Action[T], g gate, perm 
 	}
 	return web.JSON(map[string]any{"message": msg})
 }
+
+// Call makes what a page's component runs on the server with run(name, payload), which is not a
+// button: [Page.Calls] puts it on a page. run gets the payload, decoded and validated by the
+// rules of In, and answers with a message, which the page shows:
+//
+//	larakit.Call("rename", "Rename", func(ctx context.Context, in Rename) (string, error) {...})
+func Call[In any](name, label string, run func(ctx context.Context, in In) (string, error)) action.Action[None] {
+	return action.New(name, label, func(ctx context.Context, _ *None) (string, error) {
+		r, ok := ctx.(*web.Request)
+		if !ok {
+			return "", errors.New("larakit: a call runs only for a request")
+		}
+		in, err := validated[In](r, nil)
+		if err != nil {
+			return "", err
+		}
+		return run(ctx, in)
+	})
+}

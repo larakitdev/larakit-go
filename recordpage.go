@@ -32,6 +32,9 @@ func (s *Resource[T]) checkPages(types map[string]bool) error {
 		if p.form != nil {
 			return fmt.Errorf("larakit: the record page %s of %s has a form, which only a page of the panel has", p.name, s.name)
 		}
+		if p.component != "" {
+			return fmt.Errorf("larakit: the record page %s of %s has a component, which only a page of the panel has", p.name, s.name)
+		}
 		if err := p.prepare(types); err != nil {
 			return err
 		}

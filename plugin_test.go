@@ -91,6 +91,9 @@ func TestPluginsAreChecked(t *testing.T) {
 		"plugin page widgets": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
 			p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Widgets(larakit.BarChart("a", "", points))}
 		})}},
+		"plugin page component": {Plugins: []*larakit.Plugin{with(star(), func(p *larakit.Plugin) {
+			p.Pages = []*larakit.Page{larakit.NewPage("ratings", "x").Load(nothing).Component("pages/Ratings")}
+		})}},
 		"panel page loads":    {Pages: []*larakit.Page{larakit.NewPage("a", "A").Load(nothing)}},
 		"panel page label":    {Pages: []*larakit.Page{larakit.NewPage("a", "")}},
 		"panel page name":     {Pages: []*larakit.Page{larakit.NewPage("A b", "A")}},

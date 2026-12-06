@@ -133,7 +133,8 @@ var demoPermissions = []string{
 	"topics.view",
 	"page.reports", "page.reports.action.export", "page.reports.action.hidden",
 	"page.settings", "page.settings.save",
-	"page.stars/ratings",
+	"page.greeting", "page.greeting.action.wave", "page.greeting.action.greet", "page.greeting.action.never",
+	"page.stars/ratings", "page.stars/ratings.action.thank",
 	"widget.overview", "widget.by-status", "widget.per-day", "widget.trend", "widget.by-author", "widget.latest", "widget.secret", "widget.stars-average",
 	"notifications",
 }

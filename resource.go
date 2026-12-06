@@ -20,7 +20,7 @@ const (
 	maxPageSize = 500
 )
 
-var widgetTypes = []string{"stats", "bar", "line", "column", "doughnut", "pie", "area", "list"}
+var widgetTypes = []string{"stats", "bar", "line", "column", "doughnut", "pie", "area", "list", "component"}
 
 // Resource is a screen for one model.
 type Resource[T any] struct {

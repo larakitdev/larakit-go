@@ -79,7 +79,7 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 			if !pg.allowed(r) {
 				return web.Abort(403)
 			}
-			return p.render(r, PanelPage, inertia.Props{"page": pg.define(r), "at": pg.name}, nil)
+			return p.pageWithData(r, pg, inertia.Props{"page": pg.define(r), "at": pg.name})
 		})
 	}
 	for _, plugin := range p.Plugins {
@@ -204,19 +204,23 @@ func (p *Panel) pluginPage(name string, pg *Page) func(r *web.Request) *web.Resp
 			return web.Abort(403)
 		}
 		rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.EscapedPath(), p.Path+"/"+name), "/")
-		props := inertia.Props{"page": map[string]any{"type": name, "label": pg.label, "icon": pg.icon, "group": pg.group}, "at": "plugins/" + name, "rest": rest}
-		if asked(r, PanelPage)("data") {
-			data, err := pg.load(r)
-			if err != nil {
-				return web.Fail(err)
-			}
-			if data == nil {
-				data = map[string]any{}
-			}
-			props["data"] = data
-		}
-		return p.render(r, PanelPage, props, nil)
+		page := map[string]any{"type": name, "label": pg.label, "icon": pg.icon, "group": pg.group, "actions": pg.buttons(r)}
+		return p.pageWithData(r, pg, inertia.Props{"page": page, "at": "plugins/" + name, "rest": rest})
 	}
+}
+
+// pageWithData is a page that a component draws, the application's or a plugin's, with what the page's Load
+// answers as data, so the server draws it too. A partial reload of data runs Load again. A page of widgets has
+// no data.
+func (p *Panel) pageWithData(r *web.Request, pg *Page, props inertia.Props) *web.Response {
+	if (pg.component != "" || pg.load != nil) && asked(r, PanelPage)("data") {
+		data, err := pg.data(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["data"] = data
+	}
+	return p.render(r, PanelPage, props, nil)
 }
 
 // render is one of the panel's Inertia pages, with the panel as the larakit prop. def is the panel's definition
