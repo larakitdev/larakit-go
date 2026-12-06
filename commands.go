@@ -173,8 +173,11 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	if p.Can == nil && p.Roles == nil {
 		warn("Everyone whom Access lets in may do everything. Give the panel Can or Roles to limit it.")
 	}
-	if p.CSP == "-" {
-		warn("The panel's page sends no Content-Security-Policy.")
+	if production && p.CSP == "" {
+		// Only Larakit's own option can be seen from here: a policy that the application's middleware or a proxy
+		// adds is invisible to a command, so the warning says so.
+		warn("The panel sends no Content-Security-Policy of its own (Panel.CSP is empty). If your application or " +
+			"a proxy sends one on the panel's pages, this is fine; else set Panel.CSP: see docs/security.md.")
 	}
 
 	out = append(out, componentFiles(p, componentsDir)...)

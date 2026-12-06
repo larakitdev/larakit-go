@@ -17,6 +17,8 @@ func TestUploads(t *testing.T) {
 	workers(&o)
 	orderMigrations(&o)
 	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
+	// The panel's own policy doesn't replace a file's sandbox.
+	o.Packages[0].(*larakit.Panel).CSP = "default-src 'self'"
 	c := laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase, laraveltest.FakeDisk())
 
 	// Only the kinds of file the field accepts.
