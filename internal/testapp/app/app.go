@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -238,6 +239,10 @@ func Posts() *larakit.Resource[Post] {
 		Empty("No posts found", "Try another search or fewer filters.").
 		Deletable().AllowDelete(mayDelete).
 		Actions(larakit.Ask("note", "Note", func(_ context.Context, p *Post, in NoteInput) (string, error) {
+			// A note that fails, for the error pages (conformance/errors.json).
+			if in.Text == "boom" {
+				return "", errors.New("the note failed")
+			}
 			return "Noted on " + p.Title + ": " + in.Text, nil
 		}, larakit.Textarea("text", "Note").Required()).Icon("edit")).
 		HeaderActions(larakit.HeaderAsk("hello", "Say hello", func(_ context.Context, in NoteInput) (string, error) {

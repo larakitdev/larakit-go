@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"go.laravel.com/config"
+	"go.laravel.com/head"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -219,24 +220,53 @@ func (p *Panel) render(r *web.Request, component string, props inertia.Props, de
 	return inertia.Render(component, props)
 }
 
-// errorPages draws a 403, 404 or 500 of a page in the panel as the panel's own page, with its menu. The JSON
-// endpoints answer as before, and a failure in debug mode keeps Laravel's page.
+// errorPages draws a 403, 404 or 500 of a page in the panel as the panel's own page, with its menu, for an Inertia
+// visit of any method, so Inertia's client never shows an error in its modal. A request for a whole page (the
+// address typed in, a reload) is the application's when its inertia.Middleware has an ErrorPage: errorFallback
+// draws Larakit's only when nothing else did. The JSON endpoints answer as before, and a failure in debug mode keeps
+// Laravel's page.
 func (p *Panel) errorPages(r *web.Request, next web.Next) *web.Response {
 	res := next(r)
 	cause := res.Cause()
 	switch {
 	case cause == nil, res.Status != 403 && res.Status != 404 && res.Status < 500, r.ExpectsJSON(),
-		strings.HasPrefix(r.URL.Path, p.Path+"/api/"), r.Method != http.MethodGet && r.Method != http.MethodHead:
+		strings.HasPrefix(r.URL.Path, p.Path+"/api/"):
 		return res
 	case res.Status >= 500 && config.From(r).App.Debug:
 		return res
 	}
-	status := res.Status
-	if status > 500 {
-		status = 500
+	status := min(res.Status, 500)
+	head.ErrorPage(r, status)
+	page := web.Handler(func(r *web.Request) *web.Response {
+		return p.render(r, ErrorPage, inertia.Props{"status": status}, nil).WithStatus(status)
+	}).Respond(r)
+	if r.Header.Get("X-Inertia") != "" {
+		return page
 	}
-	page := p.render(r, ErrorPage, inertia.Props{"status": status}, nil)
-	return page.WithStatus(status)
+	held, _ := r.Context().Value(errorPageKey{}).(*errorPageHeld)
+	if held == nil {
+		return page
+	}
+	held.page = page
+	return res
+}
+
+// errorPageKey holds the panel's error page of a request for a whole page, until errorFallback knows whether the
+// application drew its own.
+type errorPageKey struct{}
+
+type errorPageHeld struct{ page *web.Response }
+
+// errorFallback runs in the web group outside the application's inertia.Middleware, which comes later. A response
+// that still has its error there was drawn by nobody's error page, so the panel's is sent instead.
+func errorFallback(r *web.Request, next web.Next) *web.Response {
+	held := &errorPageHeld{}
+	res := next(r.WithContext(context.WithValue(r.Context(), errorPageKey{}, held)))
+	if held.page == nil || res.Cause() == nil {
+		return res
+	}
+	held.page.Header.Add("Vary", "X-Inertia")
+	return held.page
 }
 
 // listPage is the list of a screen, with the form open over it when modal is given.

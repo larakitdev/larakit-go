@@ -16,8 +16,9 @@ import (
 const componentsDir = "resources/js/larakit/components"
 
 // LayoutParts are the parts of the panel's layout that Panel.Parts can give to the application's own component:
-// the brand and every part a plugin can replace. They are part of the protocol (protocol/conformance/parts.json).
-var LayoutParts = append([]string{"brand"}, Parts...)
+// the brand, every part a plugin can replace, and error, the body of larakit/Error (a page of the panel that is
+// forbidden, not found or failed). They are part of the protocol (protocol/conformance/parts.json).
+var LayoutParts = append(append([]string{"brand"}, Parts...), "error")
 
 // componentName is whether name names a file under resources/js/larakit/components, such as OrderSection or
 // orders/Header.
