@@ -39,7 +39,7 @@ func TestMakeUserTakesThePasswordFromTheEnvironment(t *testing.T) {
 func TestMakeUserChecksTheAnswers(t *testing.T) {
 	c, _ := authClient(t, nil)
 	c.Command("larakit:user --name Ada --email ada@example.com --password long-enough").
-		AssertFailed().AssertErrorOutputContains("another account uses ada@example.com")
+		AssertFailed().AssertErrorOutputContains("another account uses ada@example.com. Their id is ")
 	c.Command("larakit:user --name Di --email di --password long-enough").
 		AssertFailed().AssertErrorOutputContains("enter an email address")
 	c.Command("larakit:user --name Di --email di@example.com --password short").

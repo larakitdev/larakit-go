@@ -96,7 +96,7 @@ type AuthPages struct {
 	current         func(r *web.Request) any
 	update          func(r *web.Request, values db.Values) error
 	emailTaken      func(r *web.Request, email string) (bool, error)
-	taken           func(ctx context.Context, email string) (bool, error)
+	owner           func(ctx context.Context, email string) (string, error) // the id of who has the email, or ""
 	create          func(ctx context.Context, name, email, password string) (any, error)
 	count           func(ctx context.Context) (int, error)
 	userType        reflect.Type
@@ -158,8 +158,12 @@ func Auth[U any]() *AuthPages {
 		}
 		return false, nil
 	}
-	a.taken = func(ctx context.Context, email string) (bool, error) {
-		return model.Query[U]().WhereEq(a.email, email).Exists(ctx)
+	a.owner = func(ctx context.Context, email string) (string, error) {
+		found, err := model.Query[U]().WhereEq(a.email, email).Limit(1).Get(ctx)
+		if err != nil || len(found) == 0 {
+			return "", err
+		}
+		return fmt.Sprint(keyOf(&found[0])), nil
 	}
 	a.create = func(ctx context.Context, name, email, password string) (any, error) {
 		hashed, err := hash.Make(ctx, password)

@@ -80,10 +80,11 @@ func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
 		if at, err := mail.ParseAddress(v); err != nil || at.Address != v {
 			return errors.New("enter an email address, such as name@example.com")
 		}
-		if taken, err := a.taken(ctx, v); err != nil {
+		// The id lets larakit install make that account the first super admin.
+		if owner, err := a.owner(ctx, v); err != nil {
 			return err
-		} else if taken {
-			return fmt.Errorf("another account uses %s", v)
+		} else if owner != "" {
+			return fmt.Errorf("another account uses %s. Their id is %s.", v, owner)
 		}
 		return nil
 	})
