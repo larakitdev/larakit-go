@@ -23,7 +23,7 @@ func TestInfolistEntryChecks(t *testing.T) {
 		"labels on a text":            larakit.For[app.Post]("posts", "Posts").Infolist(larakit.TextEntry("title", "Title").Labels(map[string]string{"a": "A"})),
 		"tone on a text":              larakit.For[app.Post]("posts", "Posts").Infolist(larakit.TextEntry("title", "Title").Tone("primary")),
 		"bulleted on an image":        larakit.For[app.Post]("posts", "Posts").Infolist(larakit.ImageEntry("cover", "Cover").Bulleted()),
-		"true icon on an icon":        larakit.For[app.Post]("posts", "Posts").Infolist(larakit.IconEntry("status", "Status").TrueIcon("check")),
+		"true icon on a badge":        larakit.For[app.Post]("posts", "Posts").Infolist(larakit.BadgeEntry("status", "Status").TrueIcon("check")),
 		"no such tone":                larakit.For[app.Post]("posts", "Posts").Infolist(larakit.BadgeEntry("status", "Status").Tone("neon")),
 		"no such icon color":          larakit.For[app.Post]("posts", "Posts").Infolist(larakit.TextEntry("title", "Title").IconColor("neon")),
 		"cents without money":         larakit.For[app.Post]("posts", "Posts").Infolist(larakit.TextEntry("priority", "Priority").Number(0).Cents()),
@@ -47,6 +47,12 @@ func TestInfolistEntryChecks(t *testing.T) {
 	)
 	if err := dataPanelCheck(t, accepted); err != nil {
 		t.Errorf("accepted entries: %v", err)
+	}
+	// A true-or-false value drawn as an icon, such as a truck for express shipping.
+	iconForBool := larakit.For[app.Post]("posts", "Posts").Infolist(
+		larakit.IconEntry("featured", "Featured").TrueIcon("star").FalseIcon("x").Labels(map[string]string{"true": "Featured"}))
+	if err := dataPanelCheck(t, iconForBool); err != nil {
+		t.Errorf("true and false icons on an icon entry: %v", err)
 	}
 	list := larakit.For[listModel]("lists", "Lists").Infolist(larakit.RepeatableEntry("items", "Items",
 		larakit.TextEntry("sku", "SKU"), larakit.TextEntry("note", "Note").VisibleWhen("sku", "a")))

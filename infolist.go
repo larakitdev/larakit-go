@@ -270,8 +270,8 @@ func (e Entry) checkLook() error {
 	if l.Span < -1 || l.Span > 12 || l.Columns < 0 || l.Columns > 12 {
 		errs = append(errs, fail("there are from 1 to 12 columns"))
 	}
-	if len(l.Icons) > 0 && e.Type != "boolean" {
-		errs = append(errs, fail("only a boolean entry has a true or false icon"))
+	if len(l.Icons) > 0 && e.Type != "boolean" && e.Type != "icon" {
+		errs = append(errs, fail("only a boolean or icon entry has a true or false icon"))
 	}
 	if len(l.Fields) > 0 && e.Type != "repeatable" {
 		errs = append(errs, fail("only a repeatable entry has sub-entries"))
