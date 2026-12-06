@@ -37,10 +37,13 @@ func (*userCommand) Description() string {
 	return "Add someone who signs in to the panel with an email and a password"
 }
 
+// userPasswordEnv is where larakit:user takes the password from when --password is left out.
+const userPasswordEnv = "LARAKIT_USER_PASSWORD"
+
 func (u *userCommand) Flags(flags *flag.FlagSet) {
 	flags.StringVar(&u.name, "name", "", "The user's `name`; asked when left out")
 	flags.StringVar(&u.email, "email", "", "The user's `email`; asked when left out")
-	flags.StringVar(&u.password, "password", "", "The user's `password`; asked, hidden, when left out")
+	flags.StringVar(&u.password, "password", "", "The user's `password`; read from LARAKIT_USER_PASSWORD, or asked, hidden, when left out. A flag shows in the process list, the environment doesn't")
 }
 
 func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
@@ -86,6 +89,11 @@ func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
 	})
 	if err != nil {
 		return err
+	}
+	if u.password == "" {
+		// Programs that make users, such as larakit install, hand the password over here: unlike a flag, the
+		// environment doesn't show in the process list.
+		u.password = os.Getenv(userPasswordEnv)
 	}
 	password, err := ask(u.password, "Password", true, func(v string) error {
 		if len([]rune(v)) < 8 {
