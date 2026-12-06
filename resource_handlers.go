@@ -398,7 +398,7 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Post(base+"/reorder", seen(s.reorder))
 	route.Get(base+"/filters/{filter}", seen(s.filterChoices))
 	route.Post(base+"/bulk/{action}", seen(s.bulk))
-	route.Post(base+"/actions/{action}", seen(s.headerAct))
+	actionRoutes(route, base+"/actions/{action}", seen(s.headerAct))
 	route.Post(base+"/uploads/{field}", seen(s.upload))
 	route.Get(base+"/files/{field}", seen(s.file))
 	route.Get(base+"/options/{field}", seen(s.choose))
@@ -406,11 +406,11 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Get(base+"/{id}", seen(s.show))
 	route.Put(base+"/{id}", seen(s.edit))
 	route.Patch(base+"/{id}/cell", seen(s.editCell))
-	route.Post(base+"/{id}/actions/{action}", seen(s.act))
+	actionRoutes(route, base+"/{id}/actions/{action}", seen(s.act))
 	for _, p := range s.pages {
 		at := base + "/{id}/pages/" + p.name
 		route.Get(at+"/widgets/{widget}", seen(s.onRecord(p, (*Page).widget)))
-		route.Post(at+"/actions/{action}", seen(s.onRecord(p, (*Page).act)))
+		actionRoutes(route, at+"/actions/{action}", seen(s.onRecord(p, (*Page).act)))
 	}
 	for _, rel := range s.relations {
 		rel.routes(route, base, s)

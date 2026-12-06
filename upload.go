@@ -215,26 +215,42 @@ func (s *Resource[T]) upload(r *web.Request) *web.Response {
 	if !s.canCreate(r) && !(s.read != nil && s.gate.allows(r, s.name+".update")) {
 		return web.Abort(403)
 	}
-	in, err := r.Validate[uploadInput]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	u, set := in.File, f.File
-	if int64(set.MaxSize)*1024 < u.Size {
-		return web.Invalid("file", say(r, "server.fileTooBig", "size", set.MaxSize))
-	}
-	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) || active(u.ContentType()) && !slices.ContainsFunc(set.Accept, func(k string) bool { return strings.EqualFold(k, u.ContentType()) }) {
-		return web.Invalid("file", say(r, "server.fileKind"))
-	}
-	stored, err := u.Store(r, set.on(r), cmp.Or(set.dir, s.name))
-	if err != nil {
-		return web.Fail(err)
+	got, fail := storeFile(r, f.File, cmp.Or(f.File.dir, s.name))
+	if fail != nil {
+		return fail
 	}
 	if r.HasSession() {
-		list := append(uploaded(r), stored)
+		list := append(uploaded(r), got.Value)
 		r.Session().Put(uploadsKey, list[max(0, len(list)-keptUploads):])
 	}
-	return web.Created(map[string]any{"value": stored, "name": u.Name, "size": u.Size})
+	return web.Created(got)
+}
+
+// storedFile is the answer to an upload: where the file is, and its name and size.
+type storedFile struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
+	Size  int64  `json:"size"`
+}
+
+// storeFile checks the request's file against a file field's size and kinds and stores it in dir.
+func storeFile(r *web.Request, set *FileSettings, dir string) (storedFile, *web.Response) {
+	in, err := r.Validate[uploadInput]()
+	if err != nil {
+		return storedFile{}, web.Fail(err)
+	}
+	u := in.File
+	if int64(set.MaxSize)*1024 < u.Size {
+		return storedFile{}, web.Invalid("file", say(r, "server.fileTooBig", "size", set.MaxSize))
+	}
+	if len(set.Accept) > 0 && !accepts(set.Accept, u.ContentType(), u.Extension()) || active(u.ContentType()) && !slices.ContainsFunc(set.Accept, func(k string) bool { return strings.EqualFold(k, u.ContentType()) }) {
+		return storedFile{}, web.Invalid("file", say(r, "server.fileKind"))
+	}
+	stored, err := u.Store(r, set.on(r), dir)
+	if err != nil {
+		return storedFile{}, web.Fail(err)
+	}
+	return storedFile{Value: stored, Name: u.Name, Size: u.Size}, nil
 }
 
 // active tells the kinds of file that a browser runs, such as a page or an SVG with a script.
@@ -276,7 +292,12 @@ func (s *Resource[T]) file(r *web.Request) *web.Response {
 	if !s.mayFetch(r, f, p) {
 		return web.Abort(404)
 	}
-	disk := f.File.on(r)
+	return sendFile(r, f.File, p)
+}
+
+// sendFile sends a stored file: a picture is shown, everything else is downloaded.
+func sendFile(r *web.Request, set *FileSettings, p string) *web.Response {
+	disk := set.on(r)
 	switch strings.ToLower(pathpkg.Ext(p)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
 		return web.DiskFile(disk, p).WithHeader("Cache-Control", "private, max-age=3600")

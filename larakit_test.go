@@ -24,7 +24,7 @@ import (
 	"go.laravel.com/webtest"
 )
 
-func client(t testing.TB, change func(o *laravel.Options)) *laraveltest.Client {
+func client(t testing.TB, change func(o *laravel.Options), options ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 	o := app.Options()
 	workers(&o)
@@ -36,7 +36,8 @@ func client(t testing.TB, change func(o *laravel.Options)) *laraveltest.Client {
 		// With roles on, the panel brings this migration itself.
 		o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	}
-	return laraveltest.New(t, o, laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase)
+	options = append([]laraveltest.Option{laraveltest.Env(map[string]string{"DATABASE_URL": database()}), laraveltest.RefreshDatabase}, options...)
+	return laraveltest.New(t, o, options...)
 }
 
 // database is the test database. Everything in it is deleted.
@@ -131,6 +132,14 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 		// Inertia sends the request as Inertia's client does, and Location is where the answer then redirects.
 		Inertia  bool
 		Location string
+		// Upload sends a file as multipart, under "file": a small PNG (Image), Text, or KB kilobytes of zeros.
+		Upload *struct {
+			Name, Text string
+			Image      bool
+			KB         int
+		}
+		// Browser "other" sends the case from a second browser, with a session of its own.
+		Browser string
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -166,8 +175,12 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 		}
 		return v
 	}
+	other := base.NewBrowser()
 	for _, tc := range cases {
 		c := base
+		if tc.Browser == "other" {
+			c = other
+		}
 		if tc.Inertia {
 			c = c.WithHeader("X-Inertia", "true").WithHeader("Accept", "text/html, application/xhtml+xml").WithoutRedirects()
 		}
@@ -177,6 +190,14 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 		path := "/admin" + fill(tc.Path)
 		var res *webtest.Response
 		switch {
+		case tc.Upload != nil:
+			file := webtest.FakeFile("file", tc.Upload.Name, tc.Upload.KB)
+			if tc.Upload.Image {
+				file = webtest.FakeImage("file", tc.Upload.Name, 2, 2)
+			} else if tc.Upload.Text != "" {
+				file.Content = []byte(tc.Upload.Text)
+			}
+			res = c.WithHeader("Accept", "application/json").Upload(path, nil, file)
 		case tc.Inertia && tc.Method == "GET":
 			res = c.Get(path)
 		case tc.Inertia && tc.Method == "POST":
@@ -220,6 +241,9 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 		}
 		for path, want := range tc.Expect {
 			want = value(want)
+			if text, ok := want.(string); ok {
+				want = fill(text)
+			}
 			if got := dig(body, path); got != want {
 				t.Errorf("%s: %s = %v, want %v", tc.Name, path, got, want)
 			}

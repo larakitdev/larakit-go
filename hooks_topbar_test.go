@@ -223,7 +223,7 @@ func TestTopbarActionsValidationErrors(t *testing.T) {
 			larakit.HeaderAction("bad", "Bad", run).Color("pink"),
 		},
 		"invalid ask form": {
-			larakit.HeaderAsk("ask", "Ask", hrun, larakit.FileUpload("f", "File")),
+			larakit.HeaderAsk("ask", "Ask", hrun, larakit.HiddenField("f")),
 		},
 		"unknown icon": {
 			larakit.HeaderAction("ico", "Ico", run).Icon("nope"),
@@ -396,7 +396,7 @@ func TestRenderHooksValidationErrors(t *testing.T) {
 		},
 		"bad hook ask form": {
 			Hooks: []larakit.RenderHook{{Name: "form.after", Items: []larakit.HookItem{
-				larakit.HookAction(larakit.HeaderAsk("a", "A", hrun, larakit.FileUpload("f", "File"))),
+				larakit.HookAction(larakit.HeaderAsk("a", "A", hrun, larakit.HiddenField("f"))),
 			}}},
 		},
 	}

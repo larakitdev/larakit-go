@@ -255,8 +255,8 @@ func (d *DataScreen[Row]) routes(route *routing.Router, prefix string) {
 	}
 	route.Get(base, seen(d.index))
 	route.Get(base+"/export", seen(d.export))
-	route.Post(base+"/actions/{action}", seen(d.headerAct))
-	route.Post(base+"/{id}/actions/{action}", seen(d.act))
+	actionRoutes(route, base+"/actions/{action}", seen(d.headerAct))
+	actionRoutes(route, base+"/{id}/actions/{action}", seen(d.act))
 }
 
 type indexedRow[Row any] struct {

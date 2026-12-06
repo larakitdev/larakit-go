@@ -207,7 +207,7 @@ func (rm *RelationManager[Parent, Child]) routes(route *routing.Router, base str
 	route.Post(relBase+"/reorder", wrap(c.reorder))
 	route.Get(relBase+"/filters/{filter}", wrap(c.filterChoices))
 	route.Post(relBase+"/bulk/{action}", wrap(c.bulk))
-	route.Post(relBase+"/actions/{action}", wrap(c.headerAct))
+	actionRoutes(route, relBase+"/actions/{action}", wrap(c.headerAct))
 	route.Post(relBase+"/uploads/{field}", wrap(c.upload))
 	route.Get(relBase+"/files/{field}", wrap(c.file))
 	route.Get(relBase+"/options/{field}", wrap(c.choose))
@@ -215,7 +215,7 @@ func (rm *RelationManager[Parent, Child]) routes(route *routing.Router, base str
 	route.Get(relBase+"/{child}", wrap(c.show))
 	route.Put(relBase+"/{child}", wrap(c.edit))
 	route.Patch(relBase+"/{child}/cell", wrap(c.editCell))
-	route.Post(relBase+"/{child}/actions/{action}", wrap(c.act))
+	actionRoutes(route, relBase+"/{child}/actions/{action}", wrap(c.act))
 }
 
 func (s *Resource[T]) defineRelations(ctx context.Context) []map[string]any {
