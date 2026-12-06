@@ -23,8 +23,7 @@ import (
 // mode or not, and with two routes outside the panel.
 func errorsApp(t *testing.T, errorPage bool, debug bool) *laraveltest.Client {
 	o := app.Options()
-	workers(&o)
-	orderMigrations(&o)
+	testTables(&o)
 	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	page := ""
 	if errorPage {

@@ -23,8 +23,11 @@ func signInApp(t *testing.T, name string) *laraveltest.Client {
 	c := client(t, func(o *laravel.Options) {
 		withInertia(o)
 		withAuth(o, func(p *larakit.Panel) {
-			// Everyone signed in but Bob.
-			p.Access = func(r *web.Request) bool { return auth.ID(r) != "" && auth.ID(r) != "2" }
+			// Everyone signed in but Bob. Keys aren't known: PostgreSQL and MySQL don't take back a rolled back key.
+			p.Access = func(r *web.Request) bool {
+				m := auth.User[Member](r)
+				return m != nil && m.Email != "bob@example.com"
+			}
 			p.UserMenu = nil
 			switch name {
 			case "pages":

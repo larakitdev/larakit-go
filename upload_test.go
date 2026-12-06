@@ -14,8 +14,7 @@ import (
 
 func TestUploads(t *testing.T) {
 	o := app.Options()
-	workers(&o)
-	orderMigrations(&o)
+	testTables(&o)
 	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	// The panel's own policy doesn't replace a file's sandbox.
 	o.Packages[0].(*larakit.Panel).CSP = "default-src 'self'"

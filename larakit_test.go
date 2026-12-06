@@ -26,8 +26,7 @@ import (
 func client(t testing.TB, change func(o *laravel.Options), options ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 	o := app.Options()
-	workers(&o)
-	orderMigrations(&o)
+	testTables(&o)
 	if change != nil {
 		change(&o)
 	}

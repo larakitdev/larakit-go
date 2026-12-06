@@ -75,7 +75,6 @@ func withAuth(o *laravel.Options, change func(p *larakit.Panel)) {
 	if change != nil {
 		change(p)
 	}
-	o.Migrations = append(o.Migrations, db.Migration{Name: "9999_create_members", Run: createMembers})
 	middleware := o.Middleware
 	o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
 		if middleware != nil {

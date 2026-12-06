@@ -141,8 +141,7 @@ func TestNestedErrorsKeepTheirPlace(t *testing.T) {
 // The form's own address takes no multipart body, so a file sent with it is refused, not lost silently.
 func TestFilesGoThroughTheirOwnEndpoint(t *testing.T) {
 	o := app.Options()
-	workers(&o)
-	orderMigrations(&o)
+	testTables(&o)
 	o.Migrations = append(o.Migrations, larakit.RolesMigrations...)
 	before := o.Middleware
 	o.Middleware = func(m *laravel.Middleware, cfg *config.Config) {
