@@ -8,6 +8,9 @@ import (
 
 	larakit "github.com/larakitdev/larakit-go"
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"github.com/larakitdev/larakit-go/internal/doccheck/app/models"
@@ -15,33 +18,45 @@ import (
 
 func Panel() *larakit.Panel {
 	return &larakit.Panel{
-		Name:    "Blog",
-		Path:    "/admin",
-		Access:  func(r *web.Request) bool { return auth.Check(r) },
-		Screens: []larakit.Screen{Posts()},
+		Name:   "Shop",
+		Path:   "/admin",
+		Access: func(r *web.Request) bool { return auth.Check(r) },
+		Pages:  []*larakit.Page{Packing()},
 	}
 }
 
-func Posts() *larakit.Resource[models.Post] {
-	return larakit.For[models.Post]("posts", "Posts").
-		Icon("file").
-		Columns(larakit.Text("title", "Title")).
-		RecordPages(History())
+// Ship is what the component sends with run("ship", { number }).
+type Ship struct {
+	Number string `json:"number"`
 }
 
-// History is a page of each post.
-func History() *larakit.Page {
-	return larakit.NewPage("history", "History").
-		Icon("clock").
-		Widgets(larakit.Stats("about", "About", func(ctx context.Context) ([]larakit.Stat, error) {
-			p := larakit.Record[models.Post](ctx)
-			return []larakit.Stat{
-				{Label: "Status", Value: p.Status},
-				{Label: "Created", Value: p.CreatedAt.Format("2 Jan 2006")},
-			}, nil
-		})).
-		Actions(larakit.HeaderAction("remind", "Remind the author", func(ctx context.Context) (string, error) {
-			p := larakit.Record[models.Post](ctx)
-			return "Reminded the author of " + p.Title + ".", nil
+func (s *Ship) Rules() validation.Rules {
+	return validation.For(s, rule.Field(&s.Number, rule.Required))
+}
+
+// Packing is drawn by resources/js/larakit/components/pages/Packing.tsx.
+func Packing() *larakit.Page {
+	return larakit.NewPage("packing", "Packing").
+		Icon("package").
+		Description("Paid orders that wait to be shipped.").
+		Component("pages/Packing").
+		Load(func(ctx context.Context) (map[string]any, error) {
+			orders, err := model.Query[models.Order]().
+				WhereEq("status", "paid").
+				Oldest("placed_at").
+				Limit(20).
+				Get(ctx)
+			if err != nil {
+				return nil, err
+			}
+			list := make([]map[string]any, 0, len(orders))
+			for _, o := range orders {
+				list = append(list, map[string]any{"number": o.Number, "total": o.Total})
+			}
+			return map[string]any{"orders": list}, nil
+		}).
+		Calls(larakit.Call("ship", "Ship", func(ctx context.Context, in Ship) (string, error) {
+			// Mark the order as shipped where you keep your orders.
+			return "Order " + in.Number + " is shipped.", nil
 		}))
 }
