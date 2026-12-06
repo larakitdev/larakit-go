@@ -350,8 +350,7 @@ func (s *Resource[T]) Form[In any](fill func(in In, m *T), items ...Item) *Resou
 	s.fields, _ = layout(items)
 	fields := s.fields
 	s.read = func(r *web.Request) (func(m *T), error) {
-		cleanRichInput(r, fields)
-		in, err := r.Validate[In]()
+		in, err := validated[In](r, fields)
 		return func(m *T) { fill(in, m) }, err
 	}
 	return s

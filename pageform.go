@@ -34,8 +34,7 @@ func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(c
 		items: append([]Item{}, items...),
 		load:  func(ctx context.Context) (any, error) { return load(ctx) },
 		save: func(r *web.Request) (string, error) {
-			cleanRichInput(r, fields)
-			in, err := r.Validate[In]()
+			in, err := validated[In](r, fields)
 			if err != nil {
 				return "", err
 			}
