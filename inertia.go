@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -102,7 +103,7 @@ func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *we
 	// the table leaves them out, and a visit to another page sends them only to a browser that doesn't hold them.
 	wanted := asked(r)
 	if wanted("larakit") {
-		props["larakit"] = once("larakit", p.definition(r))
+		props["larakit"] = once("larakit", panelProp(p.Path, p.definition(r)))
 	}
 	if wanted("screen") {
 		props["screen"] = once("screen", s.define(r))
@@ -113,6 +114,62 @@ func (p *Panel) listPage(r *web.Request, s pageScreen, modal map[string]any) *we
 		props["modal"] = modal
 	}
 	return inertia.Render(IndexPage, props)
+}
+
+// pageProtocol is the version of the props of Larakit's Inertia pages, as larakit.protocol on every page. The JSON
+// endpoints, such as {p}/api/panel, keep protocol 1.
+const pageProtocol = 2
+
+// panelKeys are what the larakit prop keeps of the panel's definition: what draws the layout around a page.
+var panelKeys = []string{"name", "logo", "logoDark", "icons", "locale", "dir", "messages", "dates", "theme", "layout",
+	"parts", "user", "userMenu", "links", "notifications", "profile", "topbarActions", "preview", "hooks", "tenancy"}
+
+// panelProp is the panel as every Inertia page carries it: the layout, who is signed in, the texts and the menu.
+// The definition of a screen goes only with its own page, as screen, so the first visit doesn't carry every
+// screen's columns, fields and filters.
+func panelProp(path string, def map[string]any) map[string]any {
+	out := map[string]any{"protocol": pageProtocol}
+	for _, key := range panelKeys {
+		if v, ok := def[key]; ok {
+			out[key] = v
+		}
+	}
+	menu := []map[string]any{}
+	item := func(name, label, icon, group string) map[string]any {
+		return map[string]any{"name": name, "label": label, "icon": icon, "group": group, "href": path + "/" + name}
+	}
+	if widgets, _ := def["dashboard"].([]map[string]any); len(widgets) > 0 {
+		messages, _ := def["messages"].(map[string]string)
+		home := item("dashboard", cmp.Or(messages["nav.dashboard"], "Dashboard"), "home", "")
+		home["href"] = path
+		menu = append(menu, home)
+	}
+	resources, _ := def["resources"].([]map[string]any)
+	for _, s := range resources {
+		label, _ := s["label"].(string)
+		icon, _ := s["icon"].(string)
+		group, _ := s["group"].(string)
+		it := item(s["name"].(string), label, icon, group)
+		for _, flag := range []string{"badge", "globalSearch"} {
+			if on, _ := s[flag].(bool); on {
+				it[flag] = true
+			}
+		}
+		menu = append(menu, it)
+	}
+	pages, _ := def["pages"].([]map[string]any)
+	for _, pg := range pages {
+		name, _ := pg["type"].(string)
+		if name == "" {
+			name, _ = pg["name"].(string)
+		}
+		label, _ := pg["label"].(string)
+		icon, _ := pg["icon"].(string)
+		group, _ := pg["group"].(string)
+		menu = append(menu, item(name, label, icon, group))
+	}
+	out["menu"] = menu
+	return out
 }
 
 // once is a prop the browser keeps across visits. Its key is a fingerprint of what it says, so a browser that holds
@@ -188,7 +245,23 @@ func answered(res *web.Response) (json.RawMessage, bool) {
 	if res.Status >= 300 || res.Cause() != nil || res.Body == nil {
 		return nil, false
 	}
-	return json.RawMessage(res.Body), true
+	return sorted(res.Body), true
+}
+
+// sorted is JSON with the keys of every object in order. web.JSON writes a map's keys in any order, so without it
+// the same rows would be different bytes on every request.
+func sorted(raw []byte) json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return raw
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func flash(r *web.Request, kind, message string) {

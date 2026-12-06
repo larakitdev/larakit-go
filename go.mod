@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	github.com/microcosm-cc/bluemonday v1.0.27
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.laravel.com v0.2.0
 )
 

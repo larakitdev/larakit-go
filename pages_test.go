@@ -37,6 +37,9 @@ func TestPagesConformance(t *testing.T) {
 			req = req.WithHeader(key, strings.ReplaceAll(value, "$once", held))
 		}
 		res := req.Get("/admin" + cs.Path).AssertOK()
+		if err := conforms(t, "pages.schema.json", []byte(res.Body)); err != nil {
+			t.Errorf("%s: the page doesn't follow pages.schema.json: %v", cs.Name, err)
+		}
 		page := res.JSON[map[string]any]()
 		if held == "" {
 			held = strings.Join(onceKeys(page), ",")
@@ -145,4 +148,18 @@ func firstDifference(want, got any, at string) string {
 func mustJSON(v any) []byte {
 	out, _ := json.Marshal(v)
 	return out
+}
+
+// The same page is the same bytes on every request, so a cache or an ETag can rely on it. A table's cells are a map
+// on the server, written in whatever order the map has unless Larakit puts them in order.
+func TestPagesAreTheSameBytes(t *testing.T) {
+	c := inertiaClient(t)
+	for _, path := range []string{"/admin/posts?perPage=50", "/admin/posts/2/edit"} {
+		first := c.Get(path).AssertOK().Body
+		for range 5 {
+			if again := c.Get(path).Body; again != first {
+				t.Fatalf("%s: the page differs from one request to the next", path)
+			}
+		}
+	}
 }

@@ -69,7 +69,7 @@ func dig(v any, path string) any {
 }
 
 func TestConformance(t *testing.T) {
-	runCases(t, "../protocol/conformance/cases.json", client(t, nil))
+	runCases(t, "../protocol/conformance/cases.json", client(t, withInertia))
 }
 
 // TestRoleConformance runs the cases of the role screen. The visitor is the X-User header, and
@@ -85,6 +85,7 @@ func TestAttacks(t *testing.T) {
 
 func roleClient(t *testing.T) *laraveltest.Client {
 	return client(t, func(o *laravel.Options) {
+		withInertia(o)
 		o.Packages[0].(*larakit.Panel).Screens = append(o.Packages[0].(*larakit.Panel).Screens, app.Users())
 		o.Packages[0].(*larakit.Panel).Roles = &larakit.Roles{
 			User:        func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
@@ -106,6 +107,11 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 		Status             int
 		Expect             map[string]any
 		Headers, Save      map[string]string
+		// Schema is the protocol's schema that the answer follows, such as "endpoints.schema.json#/$defs/upload".
+		Schema string
+		// Inertia sends the request as Inertia's client does, and Location is where the answer then redirects.
+		Inertia  bool
+		Location string
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -143,24 +149,43 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 	}
 	for _, tc := range cases {
 		c := base
+		if tc.Inertia {
+			c = c.WithHeader("X-Inertia", "true").WithHeader("Accept", "text/html, application/xhtml+xml").WithoutRedirects()
+		}
 		for k, v := range tc.Headers {
 			c = c.WithHeader(k, fill(v))
 		}
 		path := "/admin" + fill(tc.Path)
 		var res *webtest.Response
-		switch tc.Method {
-		case "GET":
+		switch {
+		case tc.Inertia && tc.Method == "GET":
+			res = c.Get(path)
+		case tc.Inertia && tc.Method == "POST":
+			res = c.PostBody(path, "application/json", mustJSON(value(tc.Body)))
+		case tc.Inertia && tc.Method == "PUT":
+			res = c.PutBody(path, "application/json", mustJSON(value(tc.Body)))
+		case tc.Method == "GET":
 			res = c.GetJSON(path)
-		case "POST":
+		case tc.Method == "POST":
 			res = c.PostJSON(path, value(tc.Body))
-		case "PUT":
+		case tc.Method == "PUT":
 			res = c.PutJSON(path, value(tc.Body))
-		case "DELETE":
+		case tc.Method == "DELETE":
 			res = c.DeleteJSON(path)
 		}
 		if res.Status != tc.Status {
 			t.Errorf("%s: status %d, want %d", tc.Name, res.Status, tc.Status)
 			continue
+		}
+		if tc.Location != "" {
+			if got := strings.TrimPrefix(res.Header.Get("Location"), "http://example.com"); got != "/admin"+fill(tc.Location) {
+				t.Errorf("%s: goes to %q, want %q", tc.Name, got, "/admin"+fill(tc.Location))
+			}
+		}
+		if tc.Schema != "" {
+			if err := conforms(t, tc.Schema, []byte(res.Body)); err != nil {
+				t.Errorf("%s: the answer doesn't follow %s: %v", tc.Name, tc.Schema, err)
+			}
 		}
 		if len(tc.Expect)+len(tc.Save) == 0 {
 			continue
