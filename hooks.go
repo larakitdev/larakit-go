@@ -185,7 +185,7 @@ func (h HookItem) check(hookName string, seenActions map[string]bool, types, ico
 			return fmt.Errorf("larakit: hook %q has a badge without a label", hookName)
 		}
 		if h.Target != "" && !goodHref.MatchString(h.Target) {
-			return fmt.Errorf("larakit: hook badge %q needs an address that starts with /, #/ or https://", h.Label)
+			return fmt.Errorf("larakit: hook badge %q needs an address that starts with / or https://", h.Label)
 		}
 		return errors.Join(
 			checkTone(fmt.Sprintf("hook badge %q", h.Label), "color", h.Tone),

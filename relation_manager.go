@@ -190,6 +190,10 @@ func (rm *RelationManager[Parent, Child]) routes(route *routing.Router, base str
 				}
 				return q
 			})
+			// The form's input gets the parent's key too, so an input type that needs it, such as the child's own
+			// with a required customer_id, takes it from the page and not from the visitor.
+			ctx = context.WithValue(ctx, parentInputKey{}, map[string]any{rm.foreignKey: parentKey})
+			ctx = context.WithValue(ctx, parentRecordKey{}, any(&p))
 			ctx = context.WithValue(ctx, storeHookKey[Child]{res: rm.child}, func(m *Child) {
 				if rm.prepareSetParent != nil {
 					rm.prepareSetParent(parentID, m)
@@ -216,6 +220,19 @@ func (rm *RelationManager[Parent, Child]) routes(route *routing.Router, base str
 	route.Put(relBase+"/{child}", wrap(c.edit))
 	route.Patch(relBase+"/{child}/cell", wrap(c.editCell))
 	actionRoutes(route, relBase+"/{child}/actions/{action}", wrap(c.act))
+}
+
+// parentInputKey holds what a relation manager adds to the child's form input: the parent's key.
+type parentInputKey struct{}
+
+// parentRecordKey holds the parent record of a relation manager's request.
+type parentRecordKey struct{}
+
+// ParentRecord is the parent record while a relation manager's request of the child is handled, such as in the
+// child's form options, rules or actions. Outside one, or for another type, it is nil and false.
+func ParentRecord[P any](ctx context.Context) (*P, bool) {
+	p, ok := ctx.Value(parentRecordKey{}).(*P)
+	return p, ok
 }
 
 func (s *Resource[T]) defineRelations(ctx context.Context) []map[string]any {

@@ -38,6 +38,12 @@ func TestRolesGiveWhatTheySay(t *testing.T) {
 	if err := larakit.GiveRole(ctx, "7", "editor"); err != nil {
 		t.Fatal(err)
 	}
+	if editor, err := larakit.GetRole(ctx, "editor"); err != nil || editor == nil || len(editor.Permissions) != 3 {
+		t.Fatalf("GetRole: %v, %v", editor, err)
+	}
+	if nobody, err := larakit.GetRole(ctx, "nobody"); err != nil || nobody != nil {
+		t.Fatalf("GetRole of no role: %v, %v", nobody, err)
+	}
 
 	// Nobody, and someone without a role, see an empty panel.
 	for _, user := range []string{"", "8"} {
