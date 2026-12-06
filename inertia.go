@@ -68,7 +68,7 @@ type recordPaged interface {
 
 func (p *Panel) inertiaRoutes(route *routing.Router) {
 	route.Get(p.Path, p.dashboardPage)
-	if p.Auth != nil && !p.Auth.noProfile {
+	if a := p.pages(); a != nil && !a.noProfile {
 		route.Get(p.Path+"/profile", func(r *web.Request) *web.Response { return p.render(r, ProfilePage, inertia.Props{}, nil) })
 	}
 	route.Post(p.Path+"/preview", p.startPreview)

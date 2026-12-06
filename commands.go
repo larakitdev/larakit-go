@@ -41,7 +41,7 @@ func (u *userCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
-	p, a := u.panel, u.panel.Auth
+	p, a := u.panel, u.panel.pages()
 	if a == nil {
 		return errors.New("the panel has no sign-in page of its own: give it Auth, such as larakit.Auth[models.User]()")
 	}
@@ -212,7 +212,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	if p.Roles != nil && migrate(rolesTable, "which keeps the roles") && migrate(permissionsTable, "which keeps the roles' permissions") && migrate(membersTable, "which keeps who has which role") {
 		ok("The tables of the roles are there.")
 	}
-	a := p.Auth
+	a := p.pages()
 	if a == nil || !migrate(a.table(), "where the people who sign in are kept") {
 		return out
 	}

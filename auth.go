@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/mail"
 	"reflect"
 	"strings"
@@ -20,10 +21,71 @@ import (
 	"go.laravel.com/web"
 )
 
+// SignIn is who signs people in to the panel, for [Panel.Auth]: Larakit's own pages ([Auth]), or the
+// application's own sign-in ([AppAuth]).
+type SignIn interface {
+	// login is where guests sign in.
+	login() string
+}
+
+// AppSignIn is the application's own sign-in, for a panel that has none of its own. Make it with [AppAuth].
+type AppSignIn struct {
+	at, logout string
+}
+
+// AppAuth sends the panel's guests to the application's own sign-in page, such as "/login", in place of
+// Larakit's:
+//
+//	Auth: larakit.AppAuth("/login").Logout("/logout"),
+//
+// A guest who opens a page of the panel goes there, and the session keeps the page as the intended URL, so
+// that a sign-in which ends with auth.RedirectIntended("/admin") lands back on it. The panel's JSON requests
+// answer 401 with where to sign in. Larakit adds no sign-in, password reset or profile pages of its own, so the
+// user menu shows who is signed in only with [Panel.User].
+func AppAuth(path string) *AppSignIn { return &AppSignIn{at: path} }
+
+// Logout puts "Log out" at the end of the user menu: a POST, with the CSRF token, to the application's own
+// sign-out route, such as "/logout", whose answer the browser follows. Without it the menu has no "Log out".
+func (a *AppSignIn) Logout(path string) *AppSignIn { a.logout = path; return a }
+
+func (a *AppSignIn) login() string { return a.at }
+
+func (a *AppSignIn) check(p *Panel) error {
+	page := strings.HasPrefix(a.at, "/") && !strings.HasPrefix(a.at, "//") || strings.HasPrefix(a.at, "https://") || strings.HasPrefix(a.at, "http://")
+	if !page || a.at == p.Path || strings.ContainsAny(a.at, " \"'<>") {
+		return fmt.Errorf("larakit: the sign-in page %q must be a path such as /login, other than the panel's, or a URL", a.at)
+	}
+	if a.logout != "" && (!validPath.MatchString(a.logout) || a.logout == p.Path) {
+		return fmt.Errorf("larakit: the sign-out route %q must be a path such as /logout, other than the panel's", a.logout)
+	}
+	return nil
+}
+
+// intendedKey is where the session keeps the page a guest tried to open, as the frameworks' own sign-in does.
+const intendedKey = "url.intended"
+
+// rememberIntended keeps the page a guest tried to open, for the sign-in to go back to.
+func rememberIntended(r *web.Request) {
+	if r.Method == http.MethodGet && r.HasSession() {
+		r.Session().Put(intendedKey, r.FullURL())
+	}
+}
+
+// intended is the page a guest tried to open, which the session then forgets, or else fallback.
+func intended(r *web.Request, fallback string) string {
+	if !r.HasSession() {
+		return fallback
+	}
+	if url, ok := r.Session().Pull[string](intendedKey); ok && url != "" {
+		return url
+	}
+	return fallback
+}
+
 // AuthPages are the panel's own pages for signing in, resetting a forgotten password and changing one's
 // profile. Make them with [Auth].
 type AuthPages struct {
-	login           string
+	at              string
 	noReset         bool
 	noProfile       bool
 	name, email     string
@@ -119,11 +181,13 @@ func Auth[U any]() *AuthPages {
 	return a
 }
 
+func (a *AuthPages) login() string { return a.at }
+
 // table is the table of the users.
 func (a *AuthPages) table() string { return tableOf(a.userType) }
 
 // Path moves the sign-in page, such as to "/login". The default is the panel's path + "/login".
-func (a *AuthPages) Path(path string) *AuthPages { a.login = path; return a }
+func (a *AuthPages) Path(path string) *AuthPages { a.at = path; return a }
 
 // NoPasswordReset leaves out "Forgot your password?", such as when the application has its own page for it.
 func (a *AuthPages) NoPasswordReset() *AuthPages { a.noReset = true; return a }
@@ -216,11 +280,11 @@ func snake(s string) string {
 
 func (a *AuthPages) check(p *Panel) error {
 	a.panel = p
-	if a.login == "" {
-		a.login = p.Path + "/login"
+	if a.at == "" {
+		a.at = p.Path + "/login"
 	}
-	if !validPath.MatchString(a.login) || a.login == p.Path {
-		return fmt.Errorf("larakit: the sign-in page %q must be a path such as /admin/login, other than the panel's", a.login)
+	if !validPath.MatchString(a.at) || a.at == p.Path {
+		return fmt.Errorf("larakit: the sign-in page %q must be a path such as /admin/login, other than the panel's", a.at)
 	}
 	if a.userType.Kind() != reflect.Struct {
 		return fmt.Errorf("larakit: Auth needs a model struct, not %s", a.userType)
@@ -240,7 +304,7 @@ func (a *AuthPages) visitor(r *web.Request) *Visitor {
 // routes are the pages for guests, and the profile behind the panel's guard.
 func (a *AuthPages) routes(route *routing.Router, p *Panel, words web.MiddlewareFunc) {
 	route.Middleware(words).Group(func(route *routing.Router) {
-		route.Get(a.login, a.page("login"))
+		route.Get(a.at, a.page("login"))
 		route.Get(p.Path+"/api/auth", a.define)
 		route.Post(p.Path+"/api/auth/login", a.signInHandler)
 		if !a.noReset {
@@ -288,7 +352,7 @@ func (a *AuthPages) info(r *web.Request) map[string]any {
 	p := a.panel
 	locale, _, dir, messages := p.resolveLocale(r)
 	return map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
-		"locale": locale, "dir": dir, "messages": messages, "login": a.login, "home": p.Path, "reset": !a.noReset}
+		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset}
 }
 
 // define is what the pages of a guest show: the panel's name, look and language.
@@ -346,7 +410,7 @@ func (a *AuthPages) signInHandler(r *web.Request) *web.Response {
 	if err := rate.Clear(r.Context(), key); err != nil {
 		r.Report(err)
 	}
-	return web.JSON(map[string]any{"redirect": a.panel.Path})
+	return web.JSON(map[string]any{"redirect": intended(r, a.panel.Path)})
 }
 
 func (a *AuthPages) forgot(r *web.Request) *web.Response {
@@ -393,7 +457,7 @@ func (a *AuthPages) reset(r *web.Request) *web.Response {
 		}
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"message": say(r, "auth.passwordReset"), "redirect": a.login})
+	return web.JSON(map[string]any{"message": say(r, "auth.passwordReset"), "redirect": a.at})
 }
 
 // checkPassword says what is wrong with a new password, or nil.

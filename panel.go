@@ -19,6 +19,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
 	"go.laravel.com/view"
 	"go.laravel.com/web"
@@ -55,13 +56,13 @@ type Panel struct {
 	// Access decides who may enter. It is required: a nil Access stops the
 	// application from starting, so that a panel is never open by accident.
 	Access func(r *web.Request) bool
-	// Login is where people sign in, such as "/login". A visitor that Access refuses is
-	// sent there from the panel, and the panel's requests answer 401, so that the UI keeps
-	// an open form and asks them to sign in again in another tab.
-	Login string
-	// Auth gives the panel its own sign-in page, password reset and profile: larakit.Auth[models.User]().
-	// Guests then go to its sign-in page, and Login is not needed.
-	Auth *AuthPages
+	// Auth is who signs people in. larakit.Auth[models.User]() gives the panel its own sign-in page, password
+	// reset, profile and "Log out", which npx larakit install sets up. larakit.AppAuth("/login") sends guests to
+	// the application's own sign-in page instead. Either way, a guest that Access refuses goes to the sign-in page
+	// from the panel's pages, and the panel's JSON requests answer 401, so that the UI keeps an open form and asks
+	// them to sign in again in another tab; someone signed in whom Access refuses gets 403. Without Auth, every
+	// visitor that Access refuses gets 403.
+	Auth SignIn
 	// CSP is a Content-Security-Policy that every answer of the panel carries, unless it has one already. Larakit
 	// sends none by default: the panel's pages are drawn by the application's root view and Vite bundle, so the
 	// policy is the application's, here or in its own middleware. larakit:doctor warns in production when it is empty.
@@ -106,9 +107,6 @@ type Panel struct {
 	User func(r *web.Request) *Visitor
 	// UserMenu has more lines for the user menu, such as a profile.
 	UserMenu []Link
-	// Logout puts "Log out" at the end of the user menu. Pass auth.Logout. People sign out with a
-	// POST to Path+"/logout" and go to Login, or to "/".
-	Logout func(r *web.Request) error
 	// Links are buttons in the topbar.
 	Links []Link
 	// TopbarActions are native action buttons in the topbar.
@@ -152,13 +150,18 @@ func (p *Panel) Check() error {
 	if !validPath.MatchString(p.Path) {
 		return fmt.Errorf("larakit: invalid panel path %q", p.Path)
 	}
-	if p.Auth != nil {
-		if p.Login != "" {
-			return errors.New("larakit: Panel.Auth has its own sign-in page, so it takes the place of Panel.Login")
-		}
-		if err := p.Auth.check(p); err != nil {
+	switch a := p.Auth.(type) {
+	case *AuthPages:
+		if err := a.check(p); err != nil {
 			return err
 		}
+	case *AppSignIn:
+		if err := a.check(p); err != nil {
+			return err
+		}
+	case nil:
+	default:
+		return fmt.Errorf("larakit: Panel.Auth is larakit.Auth or larakit.AppAuth, not %T", a)
 	}
 	if p.Roles != nil && (p.Can != nil || p.Roles.User == nil) {
 		return errors.New("larakit: Panel.Roles needs User, and takes the place of Panel.Can")
@@ -275,13 +278,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			switch {
 			case login == "":
 				return web.Abort(403)
-			case p.Auth != nil && p.Auth.current(r) != nil:
+			case auth.ID(r) != "":
 				// Signed in, but Access says no: the sign-in page would only send them back.
 				return web.Abort(403)
 			case strings.HasPrefix(r.URL.Path, p.Path+"/api/"):
 				return web.JSON(map[string]any{"message": say(r, "page.signedOut"), "login": login}).WithStatus(401)
 			}
-			return web.Redirect(login)
+			rememberIntended(r)
+			// An Inertia visit loads the sign-in page in full: it may be the application's, with another root view.
+			return inertia.Location(login)
 		}
 		api := strings.HasPrefix(r.URL.Path, p.Path+"/api/")
 		if p.tenancy != nil {
@@ -320,11 +325,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return next(r)
 	})
 	app.Web(func(route *routing.Router, _ *config.Config) {
-		if p.Logout != nil || p.Auth != nil {
+		if a := p.pages(); a != nil {
 			route.Post(p.Path+"/logout", p.logout)
-		}
-		if p.Auth != nil {
-			p.Auth.routes(route, p, web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			a.routes(route, p, web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 				return next(r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r})))
 			}))
 		}
@@ -339,8 +342,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
 			route.Post(p.Path+"/api/topbar/actions/{action}", p.topbarAct)
 			route.Post(p.Path+"/api/hooks/actions/{action}", p.hookAct)
-			if p.Auth != nil {
-				p.Auth.profileRoutes(route, p)
+			if a := p.pages(); a != nil {
+				a.profileRoutes(route, p)
 			}
 			if n := p.Notifications; n != nil {
 				route.Get(p.Path+"/api/notifications", n.index)
@@ -468,8 +471,8 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 		if v := p.User(r); v != nil {
 			user = v
 		}
-	} else if p.Auth != nil {
-		if v := p.Auth.visitor(r); v != nil {
+	} else if a := p.pages(); a != nil {
+		if v := a.visitor(r); v != nil {
 			user = v
 		}
 	}
@@ -493,7 +496,7 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 	if meta := p.tenancyMeta(r); meta != nil {
 		out["tenancy"] = meta
 	}
-	if p.Auth != nil && !p.Auth.noProfile {
+	if a := p.pages(); a != nil && !a.noProfile {
 		out["profile"] = true
 	}
 	return out
@@ -502,32 +505,42 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 // userMenu is the lines of the user menu, with "Log out" last.
 func (p *Panel) userMenu(r *web.Request, logoutLabel string) []map[string]any {
 	menu := defineLinks(r, p.UserMenu)
-	if p.Auth != nil && !p.Auth.noProfile {
+	a := p.pages()
+	if a != nil && !a.noProfile {
 		menu = append([]map[string]any{{"label": say(r, "auth.profile"), "href": "#/profile", "icon": "user"}}, menu...)
 	}
-	if p.Logout != nil || p.Auth != nil {
-		menu = append(menu, map[string]any{"label": cmp.Or(logoutLabel, "Log out"), "href": p.Path + "/logout", "icon": "logout", "post": true})
+	logout := ""
+	if a != nil {
+		logout = p.Path + "/logout"
+	} else if app, ok := p.Auth.(*AppSignIn); ok {
+		logout = app.logout
+	}
+	if logout != "" {
+		menu = append(menu, map[string]any{"label": cmp.Or(logoutLabel, "Log out"), "href": logout, "icon": "logout", "post": true})
 	}
 	return menu
 }
 
+// logout signs out of the panel's own sign-in.
 func (p *Panel) logout(r *web.Request) *web.Response {
-	logout := p.Logout
-	if logout == nil {
-		logout = auth.Logout
-	}
-	if err := logout(r); err != nil {
+	if err := auth.Logout(r); err != nil {
 		return web.Fail(err)
 	}
-	return web.Redirect(cmp.Or(p.loginPath(), "/"))
+	return web.Redirect(p.loginPath())
 }
 
-// loginPath is where guests sign in: the panel's own sign-in page, or Login.
+// pages are the panel's own sign-in pages, or nil when Larakit doesn't sign people in.
+func (p *Panel) pages() *AuthPages {
+	a, _ := p.Auth.(*AuthPages)
+	return a
+}
+
+// loginPath is where guests sign in: the panel's own sign-in page, the application's, or "" without Auth.
 func (p *Panel) loginPath() string {
-	if p.Auth != nil {
-		return p.Auth.login
+	if p.Auth == nil {
+		return ""
 	}
-	return p.Login
+	return p.Auth.login()
 }
 
 // layoutParts is Parts for the page: an empty object rather than null without any.
