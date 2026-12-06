@@ -340,8 +340,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Get(p.Path+"/api/search", p.search)
 			route.Get(p.Path+"/api/badges", p.badges)
 			route.Get(p.Path+"/api/dashboard/{widget}", p.widget)
-			route.Post(p.Path+"/api/topbar/actions/{action}", p.topbarAct)
-			route.Post(p.Path+"/api/hooks/actions/{action}", p.hookAct)
+			actionRoutes(route, p.Path+"/api/topbar/actions/{action}", p.topbarAct)
+			actionRoutes(route, p.Path+"/api/hooks/actions/{action}", p.hookAct)
 			if a := p.pages(); a != nil {
 				a.profileRoutes(route, p)
 			}

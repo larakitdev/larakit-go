@@ -148,7 +148,7 @@ func (p *Page) define(ctx context.Context) map[string]any {
 func (p *Page) routes(route *routing.Router, prefix string) {
 	base := prefix + "/api/" + p.name
 	route.Get(base+"/widgets/{widget}", p.widget)
-	route.Post(base+"/actions/{action}", p.act)
+	actionRoutes(route, base+"/actions/{action}", p.act)
 	if p.form != nil {
 		route.Get(base+"/form", p.values)
 		route.Post(base+"/form", p.saveForm)
