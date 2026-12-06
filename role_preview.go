@@ -12,17 +12,18 @@ const previewHeader = "X-Larakit-As"
 // same way; ending the preview (DELETE {panel}/preview) takes it away.
 const previewKey = "larakit.preview"
 
-// previewing is the role the request sees the panel as: the header of a JSON request, or the session's.
-func (p *Panel) previewing(r *web.Request, api bool) string {
+// previewing is the role the request sees the panel as: the header of a JSON request, or the session's. kept says it
+// came from the session.
+func (p *Panel) previewing(r *web.Request, api bool) (role string, kept bool) {
 	if as := r.Header.Get(previewHeader); api && as != "" {
-		return as
+		return as, false
 	}
 	if r.URL.Path == p.Path+"/preview" || r.URL.Path == p.Path+"/tenant" || !r.HasSession() {
 		// Starting or ending a preview, or choosing a tenant (which ends it), is not a change the preview would refuse.
-		return ""
+		return "", false
 	}
 	as, _ := r.Session().Get(previewKey).(string)
-	return as
+	return as, as != ""
 }
 
 // startPreview sees the panel as a role from now on, if the visitor may.

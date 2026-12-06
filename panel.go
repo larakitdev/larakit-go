@@ -292,12 +292,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			given := p.Roles.load(r)
 			given.panel = p
 			r = r.WithContext(context.WithValue(r, givenKey{}, given))
-			if role := p.previewing(r, api); role != "" {
+			if role, kept := p.previewing(r, api); role != "" {
 				as, resp := p.preview(r, given, role)
+				if resp != nil && kept && (resp.Status == http.StatusForbidden || resp.Status == http.StatusNotFound) {
+					// The role is gone, or the visitor no longer holds all of it: the preview ends by itself, as a
+					// tenant that was taken away does, instead of shutting the visitor out of the panel.
+					r.Session().Forget(previewKey)
+					as, resp = given, nil
+				}
 				if resp != nil {
 					return resp
 				}
-				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				if as != given && r.Method != http.MethodGet && r.Method != http.MethodHead {
 					// Nothing is saved while the panel is seen as a role.
 					if !api {
 						flash(r, "danger", say(r, "roles.previewOnly"))
