@@ -78,9 +78,22 @@ func TestRoleConformance(t *testing.T) {
 	runCases(t, "../protocol/conformance/roles.json", roleClient(t))
 }
 
-// A role's preview is kept in the session: started and ended at {p}/preview, it holds for every request between.
+// A role's preview is kept in the session: started and ended at {p}/preview, it holds for every request between, and
+// nothing is saved on any address that would save. The panel has every kind of such address: a relation manager, a
+// topbar action and a render hook's action besides the screens, pages and plugin of the test app.
 func TestPreviewConformance(t *testing.T) {
-	runCases(t, "../protocol/conformance/preview.json", roleClient(t))
+	runCases(t, "../protocol/conformance/preview.json", client(t, func(o *laravel.Options) {
+		withInertia(o)
+		p := o.Packages[0].(*larakit.Panel)
+		p.Screens = append(p.Screens, app.Users().Relations(larakit.HasMany[app.User, app.Post]("posts", "Posts", "user_id", app.Posts())))
+		p.Roles = &larakit.Roles{
+			User:  func(ctx context.Context) string { return ctx.(*web.Request).Header.Get("X-User") },
+			Super: func(ctx context.Context) bool { return ctx.(*web.Request).Header.Get("X-Super") == "1" },
+		}
+		p.RolesScreen()
+		p.TopbarAction(larakit.HeaderAction("ping", "Ping", func(context.Context) (string, error) { return "pong", nil }))
+		p.RenderHook("topbar.end", larakit.HookAction(larakit.HeaderAction("purge", "Purge", func(context.Context) (string, error) { return "purged", nil })))
+	}))
 }
 
 // TestAttacks tries what someone might do to get more than they were given.
@@ -175,8 +188,13 @@ func runCases(t *testing.T, file string, base *laraveltest.Client) {
 			res = c.PostJSON(path, value(tc.Body))
 		case tc.Method == "PUT":
 			res = c.PutJSON(path, value(tc.Body))
+		case tc.Method == "PATCH":
+			res = c.PatchJSON(path, value(tc.Body))
 		case tc.Method == "DELETE":
 			res = c.DeleteJSON(path)
+		}
+		if res == nil {
+			t.Fatalf("%s: no client for %s", tc.Name, tc.Method)
 		}
 		if res.Status != tc.Status {
 			t.Errorf("%s: status %d, want %d", tc.Name, res.Status, tc.Status)
