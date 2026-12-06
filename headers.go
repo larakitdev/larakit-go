@@ -19,7 +19,7 @@ import (
 func (p *Panel) securityHeaders(r *web.Request, next web.Next) *web.Response {
 	res := next(r)
 	path := r.URL.Path
-	if res == nil || path != p.Path && !strings.HasPrefix(path, p.Path+"/") && (p.Auth == nil || path != p.loginPath()) {
+	if res == nil || path != p.Path && !strings.HasPrefix(path, p.Path+"/") && (p.pages() == nil || path != p.loginPath()) {
 		return res
 	}
 	if res.Header == nil {

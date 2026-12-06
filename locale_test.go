@@ -43,7 +43,7 @@ func TestLocalizationAndOverrides(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {
 		p := o.Packages[0].(*larakit.Panel)
 		p.LangDir = "-"
-		p.Logout = func(*web.Request) error { return nil }
+		p.Auth = larakit.AppAuth("/login").Logout("/logout")
 		p.LocaleOf = func(r *web.Request) string {
 			if q := r.URL.Query().Get("lang"); q != "" {
 				return q

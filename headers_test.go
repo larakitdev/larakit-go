@@ -25,9 +25,9 @@ func headersApp(t *testing.T, name, csp string) *laraveltest.Client {
 		case "errorPage":
 			errorPage = "Error"
 		case "closed":
-			p.Access, p.Login = func(*web.Request) bool { return false }, "/login"
+			p.Access, p.Auth = func(*web.Request) bool { return false }, larakit.AppAuth("/login")
 		case "guest":
-			withAuth(o, func(p *larakit.Panel) { p.Auth.Path("/sign-in") })
+			withAuth(o, func(p *larakit.Panel) { p.Auth.(*larakit.AuthPages).Path("/sign-in") })
 		default:
 			t.Fatalf("headers.json names the app %q", name)
 		}

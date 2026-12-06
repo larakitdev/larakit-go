@@ -269,7 +269,7 @@ func TestSecurityHeadersKeepTheApplicationsPolicy(t *testing.T) {
 func TestLoginKeepsTheFormOpen(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {
 		p := o.Packages[0].(*larakit.Panel)
-		p.Access, p.Login = func(*web.Request) bool { return false }, "/login"
+		p.Access, p.Auth = func(*web.Request) bool { return false }, larakit.AppAuth("/login")
 	})
 	c.Get("/admin").AssertRedirect("/login")
 	c.PutJSON("/admin/api/posts/1", map[string]any{}).AssertUnauthorized().AssertJSONPath("login", "/login")
