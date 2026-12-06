@@ -265,6 +265,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(small) })
+	// Before the application's own web middleware, so outside its inertia.Middleware: see errorPages.
+	app.Middleware(func(m *laravel.Middleware) { m.Web.Append(web.MiddlewareFunc(errorFallback)) })
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		r = r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r}))
 		if !p.Access(r) {
