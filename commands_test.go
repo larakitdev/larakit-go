@@ -1,6 +1,7 @@
 package larakit_test
 
 import (
+	"strconv"
 	"testing"
 
 	laravel "go.laravel.com"
@@ -72,6 +73,10 @@ type Stranger struct {
 }
 
 func (Stranger) TableName() string { return "larakit_strangers" }
+
+func (s Stranger) AuthIdentifier() string  { return strconv.FormatInt(s.ID, 10) }
+func (s Stranger) AuthPassword() string    { return s.Password }
+func (Stranger) AuthRememberToken() string { return "" }
 
 func TestDoctorFindsAMissingTable(t *testing.T) {
 	c := client(t, func(o *laravel.Options) {

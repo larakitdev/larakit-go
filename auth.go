@@ -112,8 +112,9 @@ type AuthPages struct {
 // Guests who open the panel go to the sign-in page, at the panel's path + "/login", and "Log out" brings
 // them back to it. People who forgot their password ask for a link by email there, and the user menu
 // gets "Profile", where people change their name, email and password. The users sign in with their email
-// and password, as the application's session guard checks them.
-func Auth[U any]() *AuthPages {
+// and password, as the application's session guard checks them. U implements auth.Authenticatable, as the user
+// type of a new Laravel Go application does.
+func Auth[U auth.Authenticatable]() *AuthPages {
 	a := &AuthPages{name: "name", email: "email", userType: reflect.TypeFor[U]()}
 	a.validate = func(r *web.Request, email, password string) (any, error) {
 		u, err := auth.Validate[U](r, email, password)

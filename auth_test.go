@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,15 @@ type Member struct {
 	RememberToken *string `json:"-"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+func (m Member) AuthIdentifier() string { return strconv.FormatInt(m.ID, 10) }
+func (m Member) AuthPassword() string   { return m.Password }
+func (m Member) AuthRememberToken() string {
+	if m.RememberToken == nil {
+		return ""
+	}
+	return *m.RememberToken
 }
 
 func createMembers(ctx context.Context) error {

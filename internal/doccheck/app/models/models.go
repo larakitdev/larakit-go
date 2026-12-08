@@ -6,6 +6,7 @@
 package models
 
 import (
+	"strconv"
 	"time"
 
 	"go.laravel.com/db"
@@ -26,6 +27,23 @@ type User struct {
 
 	Team  *Team  `model:"belongs_to"`
 	Posts []Post `model:"has_many"`
+}
+
+// AuthIdentifier, AuthPassword and AuthRememberToken make User the auth.Authenticatable that signs in.
+func (u User) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (u User) AuthPassword() string {
+	return u.Password
+}
+
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+
+	return *u.RememberToken
 }
 
 // Post is a blog post, written by a user, in a category, with tags and comments.
