@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"go.laravel.com/web"
 )
@@ -16,6 +17,7 @@ type PageForm struct {
 	fields  []Field
 	places  []any
 	columns int
+	input   reflect.Type
 	load    func(ctx context.Context) (any, error)
 	save    func(r *web.Request) (string, error)
 }
@@ -32,6 +34,7 @@ func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(c
 	fields, _ := layout(items)
 	return &PageForm{
 		items: append([]Item{}, items...),
+		input: reflect.TypeFor[In](),
 		load:  func(ctx context.Context) (any, error) { return load(ctx) },
 		save: func(r *web.Request) (string, error) {
 			in, err := validated[In](r, fields)
@@ -73,7 +76,7 @@ func (f *PageForm) check(page string, types map[string]bool) error {
 			errs = append(errs, fmt.Errorf("larakit: page %s: a field of a page's form can't be remote, create options, be hidden or upload files", page))
 		}
 	}
-	errs = append(errs, checkLayout(f.items, seen, ""))
+	errs = append(errs, checkLayout(f.items, seen, ""), checkInput("page "+page, f.input, fields))
 	f.fields, f.places = fields, places
 	return errors.Join(errs...)
 }

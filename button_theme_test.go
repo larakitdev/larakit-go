@@ -31,7 +31,11 @@ func TestExtendedTonesButtonsAndVariants(t *testing.T) {
 		).
 		ViewButton(larakit.Button{Color: "cyan", Variant: "ghost", Size: "sm"}).
 		EditButton(larakit.Button{Color: "rose", Variant: "link", Size: "xs"}).
-		Form(func(in struct{ Status string }, m *app.Post) { m.Status = in.Status },
+		Form(func(in struct {
+			Status string `json:"status"`
+		}, m *app.Post) {
+			m.Status = in.Status
+		},
 			larakit.ToggleButtons("status", "Status").
 				Choices(larakit.Choice{Value: "a", Label: "A"}, larakit.Choice{Value: "b", Label: "B"}).
 				Colors(map[string]string{"a": "indigo", "b": "rose"}).
@@ -74,17 +78,26 @@ func TestButtonAndToggleValidationErrors(t *testing.T) {
 			larakit.For[app.Post]("posts", "Posts").EditButton(larakit.Button{Size: "huge"}),
 		}},
 		"toggle variant on text": {Screens: []larakit.Screen{
-			larakit.For[app.Post]("posts", "Posts").Form(func(in struct{ Title string }, _ *app.Post) {},
+			larakit.For[app.Post]("posts", "Posts").Form(func(in struct {
+				Title string `json:"title"`
+			}, _ *app.Post) {
+			},
 				larakit.TextInput("title", "Title").Variant("solid"),
 			),
 		}},
 		"bad toggle variant": {Screens: []larakit.Screen{
-			larakit.For[app.Post]("posts", "Posts").Form(func(in struct{ Status string }, _ *app.Post) {},
+			larakit.For[app.Post]("posts", "Posts").Form(func(in struct {
+				Status string `json:"status"`
+			}, _ *app.Post) {
+			},
 				larakit.ToggleButtons("status", "Status").Choices(larakit.Choice{Value: "a", Label: "A"}).Variant("ghost"),
 			),
 		}},
 		"bad toggle size": {Screens: []larakit.Screen{
-			larakit.For[app.Post]("posts", "Posts").Form(func(in struct{ Status string }, _ *app.Post) {},
+			larakit.For[app.Post]("posts", "Posts").Form(func(in struct {
+				Status string `json:"status"`
+			}, _ *app.Post) {
+			},
 				larakit.ToggleButtons("status", "Status").Choices(larakit.Choice{Value: "a", Label: "A"}).Size("xxl"),
 			),
 		}},

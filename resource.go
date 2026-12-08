@@ -33,6 +33,7 @@ type Resource[T any] struct {
 	headers         []action.Action[None]
 	with            []string
 	read            func(r *web.Request) (func(m *T), error)
+	input           reflect.Type // the In of the form
 	update          func(ctx context.Context, m *T) bool
 	create          func(ctx context.Context) bool
 	view            func(ctx context.Context) bool
@@ -367,6 +368,7 @@ func (s *Resource[T]) start(ctx context.Context) *model.Builder[T] {
 // model. Without Form the resource is read-only.
 func (s *Resource[T]) Form[In any](fill func(in In, m *T), items ...Item) *Resource[T] {
 	s.items = items
+	s.input = reflect.TypeFor[In]()
 	s.fields, _ = layout(items)
 	fields := s.fields
 	s.read = func(r *web.Request) (func(m *T), error) {
@@ -521,6 +523,9 @@ func (s *Resource[T]) prepare() error {
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
 	}
 	errs = append(errs, s.checkForm())
+	if s.input != nil {
+		errs = append(errs, checkInput(s.name, s.input, s.fields))
+	}
 	if s.infolist != nil {
 		with, err := s.infolist.prepare(t, s.name)
 		errs = append(errs, err)
