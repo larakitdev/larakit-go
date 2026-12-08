@@ -189,7 +189,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 		// Only Larakit's own option can be seen from here: a policy that the application's middleware or a proxy
 		// adds is invisible to a command, so the warning says so.
 		warn("The panel sends no Content-Security-Policy of its own (Panel.CSP is empty). If your application or " +
-			"a proxy sends one on the panel's pages, this is fine; else set Panel.CSP: see docs/security.md.")
+			"a proxy sends one on the panel's pages, this is fine; else set Panel.CSP: see docs/advanced/security.md.")
 	}
 
 	out = append(out, componentFiles(p, componentsDir)...)
