@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -67,14 +68,23 @@ type recordPaged interface {
 }
 
 func (p *Panel) inertiaRoutes(route *routing.Router) {
+	// Each page takes a POST too: a form on it that the browser sent before the scripts ran (see earlyForm).
 	route.Get(p.Path, p.dashboardPage)
+	route.Post(p.Path, earlyForm)
 	if a := p.pages(); a != nil && !a.noProfile {
+		route.Post(p.Path+"/profile", earlyForm)
 		route.Get(p.Path+"/profile", func(r *web.Request) *web.Response { return p.render(r, ProfilePage, inertia.Props{}, nil) })
 	}
 	route.Post(p.Path+"/preview", p.startPreview)
 	route.Delete(p.Path+"/preview", p.endPreview)
 	route.Post(p.Path+"/tenant", p.chooseTenant)
 	for _, pg := range p.Pages {
+		route.Post(p.Path+"/"+pg.name, func(r *web.Request) *web.Response {
+			if !pg.allowed(r) {
+				return web.Abort(403)
+			}
+			return earlyForm(r)
+		})
 		route.Get(p.Path+"/"+pg.name, func(r *web.Request) *web.Response {
 			if !pg.allowed(r) {
 				return web.Abort(403)
@@ -87,6 +97,14 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 			name := plugin.manifest.ID + "/" + pg.name
 			route.Get(p.Path+"/"+name+"/{rest...}", p.pluginPage(name, pg))
 			route.Get(p.Path+"/"+name, p.pluginPage(name, pg))
+			early := func(r *web.Request) *web.Response {
+				if !pg.allowed(r) {
+					return web.Abort(403)
+				}
+				return earlyForm(r)
+			}
+			route.Post(p.Path+"/"+name+"/{rest...}", early)
+			route.Post(p.Path+"/"+name, early)
 		}
 	}
 	for _, s := range p.screens {
@@ -121,6 +139,9 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 		if !ok {
 			continue
 		}
+		route.Post(base+"/create", seen(earlyForm))
+		route.Post(base+"/{id}", seen(earlyForm))
+		route.Post(base+"/{id}/edit", seen(earlyForm))
 		route.Get(base+"/create", seen(func(r *web.Request) *web.Response {
 			if !f.canCreate(r) {
 				return web.Abort(403)
@@ -147,6 +168,7 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 		}))
 		if rp, ok := s.(recordPaged); ok {
 			for _, pg := range rp.pagesOfRecord() {
+				route.Post(base+"/{id}/"+pg.name, seen(earlyForm))
 				route.Get(base+"/{id}/"+pg.name, seen(rp.onRecord(pg, func(pg *Page, r *web.Request) *web.Response {
 					res := f.show(r)
 					if _, ok := answered(res); !ok {
@@ -165,6 +187,31 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 	}
 	// Any other address in the panel is not found, drawn as the panel's own page.
 	route.Any(p.Path+"/{rest...}", func(*web.Request) *web.Response { return web.Abort(404) })
+}
+
+// earlyForm sends a form the browser sent itself back to its page, and answers anything else as not found.
+func earlyForm(r *web.Request) *web.Response {
+	if sentEarly(r) {
+		return backToThePage(r)
+	}
+	return web.Abort(404)
+}
+
+// sentEarly reports whether r is a form the browser sent itself, before the panel's scripts took it over: a POST
+// in a form's own encoding, which is no Inertia visit. The scripts send every form as JSON to an endpoint of its
+// own, so such a POST lands on the address of the page the form is on.
+func sentEarly(r *web.Request) bool {
+	if r.Method != http.MethodPost || r.Header.Get("X-Inertia") != "" {
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return kind == "application/x-www-form-urlencoded" || kind == "multipart/form-data" || kind == "text/plain"
+}
+
+// backToThePage sends the browser back to the page it posted from, to fill the form in again once the scripts run.
+// A 303 makes it a GET, so the fields go nowhere and reloading doesn't post them again.
+func backToThePage(r *web.Request) *web.Response {
+	return web.Redirect(r.URL.RequestURI()).WithStatus(http.StatusSeeOther)
 }
 
 // screenLabel is what a screen is called, as its definition says.

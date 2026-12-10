@@ -323,10 +323,13 @@ func (a *AuthPages) visitor(r *web.Request) *Visitor {
 func (a *AuthPages) routes(route *routing.Router, p *Panel, words web.MiddlewareFunc) {
 	route.Middleware(words).Group(func(route *routing.Router) {
 		route.Get(a.at, a.page("login"))
+		route.Post(a.at, earlyForm) // the form, sent before the scripts run
 		route.Post(p.Path+"/api/auth/login", a.signInHandler)
 		if !a.noReset {
 			route.Get(p.Path+"/forgot-password", a.page("forgot"))
+			route.Post(p.Path+"/forgot-password", earlyForm)
 			route.Get(p.Path+"/reset-password/{token}", a.page("reset")).Name("password.reset")
+			route.Post(p.Path+"/reset-password/{token}", earlyForm)
 			route.Post(p.Path+"/api/auth/forgot", a.forgot)
 			route.Post(p.Path+"/api/auth/reset", a.reset)
 		}
