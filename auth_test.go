@@ -2,6 +2,7 @@ package larakit_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -177,6 +178,35 @@ func TestWithoutPasswordReset(t *testing.T) {
 	if p := panel.JSON[map[string]any](); p["profile"] != nil {
 		t.Errorf("profile is %v", p["profile"])
 	}
+}
+
+func TestOnSignInRunsAfterASignIn(t *testing.T) {
+	var signedIn []string
+	c, _ := authClient(t, func(p *larakit.Panel) {
+		p.Auth.(*larakit.AuthPages).OnSignIn(func(r *web.Request, user any) error {
+			if !auth.Check(r) {
+				t.Error("the session doesn't hold the user yet")
+			}
+			signedIn = append(signedIn, user.(*Member).Email)
+			return nil
+		})
+	})
+	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "wrong"}).AssertStatus(http.StatusUnprocessableEntity)
+	if len(signedIn) != 0 {
+		t.Fatalf("a failed sign-in ran the hook for %v", signedIn)
+	}
+	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertOK()
+	if len(signedIn) != 1 || signedIn[0] != "ada@example.com" {
+		t.Errorf("the hook ran for %v", signedIn)
+	}
+}
+
+func TestOnSignInFailsTheSignIn(t *testing.T) {
+	c, _ := authClient(t, func(p *larakit.Panel) {
+		p.Auth.(*larakit.AuthPages).OnSignIn(func(*web.Request, any) error { return errors.New("no last login") })
+	})
+	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertStatus(http.StatusInternalServerError)
+	c.GetJSON("/admin/api/panel").AssertUnauthorized()
 }
 
 func TestTheSignInPageIsChecked(t *testing.T) {

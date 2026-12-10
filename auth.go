@@ -91,6 +91,7 @@ type AuthPages struct {
 	name, email     string
 	validate        func(r *web.Request, email, password string) (any, error)
 	signIn          func(r *web.Request, user any, remember bool) error
+	onSignIn        func(r *web.Request, user any) error
 	sendReset       func(r *web.Request, email string, send func(ctx context.Context, link string) error) error
 	resetPassword   func(r *web.Request, email, token, password string) error
 	current         func(r *web.Request) any
@@ -199,6 +200,18 @@ func (a *AuthPages) NoPasswordReset() *AuthPages { a.noReset = true; return a }
 
 // NoProfile leaves "Profile" out of the user menu.
 func (a *AuthPages) NoProfile() *AuthPages { a.noProfile = true; return a }
+
+// OnSignIn runs fn when someone signs in on the sign-in page, once the session holds them. The user is a *U,
+// of the type given to [Auth]. An error from fn signs them back out and fails the sign-in's response. A failed
+// sign-in doesn't run fn.
+//
+//	larakit.Auth[models.User]().OnSignIn(func(r *web.Request, user any) error {
+//		return models.TouchLastLogin(r.Context(), user.(*models.User))
+//	})
+func (a *AuthPages) OnSignIn(fn func(r *web.Request, user any) error) *AuthPages {
+	a.onSignIn = fn
+	return a
+}
 
 // Columns names the columns of the user's name and email, which are "name" and "email" by default.
 func (a *AuthPages) Columns(name, email string) *AuthPages { a.name, a.email = name, email; return a }
@@ -408,6 +421,11 @@ func (a *AuthPages) signInHandler(r *web.Request) *web.Response {
 	}
 	if err := rate.Clear(r.Context(), key); err != nil {
 		r.Report(err)
+	}
+	if a.onSignIn != nil {
+		if err := a.onSignIn(r, user); err != nil {
+			return web.Fail(errors.Join(err, auth.Logout(r)))
+		}
 	}
 	return web.JSON(map[string]any{"redirect": intended(r, a.panel.Path)})
 }

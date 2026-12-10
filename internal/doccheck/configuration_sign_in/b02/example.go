@@ -4,8 +4,12 @@
 package admin
 
 import (
+	"time"
+
 	larakit "github.com/larakitdev/larakit-go"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"github.com/larakitdev/larakit-go/internal/doccheck/app/models"
@@ -14,19 +18,12 @@ import (
 // Panel is the admin panel at /admin.
 func Panel() *larakit.Panel {
 	return &larakit.Panel{
-		Name: "Admin",
-		Path: "/admin",
-		// Only people who are logged in may enter.
+		Name:   "Admin",
+		Path:   "/admin",
 		Access: func(r *web.Request) bool { return auth.Check(r) },
-		// Guests sign in at the application's /login. "Log out" posts to its /logout.
-		Auth: larakit.AppAuth("/login").Logout("/logout"),
-		// Who is signed in, for the user menu.
-		User: func(r *web.Request) *larakit.Visitor {
-			user := auth.User[models.User](r)
-			if user == nil {
-				return nil
-			}
-			return &larakit.Visitor{Name: user.Name, Detail: user.Email}
-		},
+		// Keeps the time of each user's last sign-in.
+		Auth: larakit.Auth[models.User]().OnSignIn(func(r *web.Request, user any) error {
+			return model.Update(r.Context(), user.(*models.User), db.Values{"last_login_at": time.Now()})
+		}),
 	}
 }
