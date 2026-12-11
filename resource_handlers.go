@@ -235,6 +235,10 @@ func (s *Resource[T]) shown(r *web.Request) (any, *web.Response) {
 }
 
 func (s *Resource[T]) store(r *web.Request) *web.Response {
+	if s.noCreate {
+		// A resource that never creates has no create address.
+		return web.Abort(404)
+	}
 	if !s.canCreate(r) {
 		return web.Abort(403)
 	}

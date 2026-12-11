@@ -38,6 +38,7 @@ type Resource[T any] struct {
 	forgotten       func() []string
 	update          func(ctx context.Context, m *T) bool
 	create          func(ctx context.Context) bool
+	noCreate        bool // Creatable(false)
 	view            func(ctx context.Context) bool
 	viewRecord      func(ctx context.Context, m *T) bool
 	gate            gate
@@ -420,6 +421,15 @@ func (s *Resource[T]) AllowCreate(f func(ctx context.Context) bool) *Resource[T]
 	return s
 }
 
+// Creatable(false) makes a resource with a form edit its records but never create one: it has no New button,
+// no create page and no create permission, and its create addresses are not found. The default is true.
+func (s *Resource[T]) Creatable(creatable bool) *Resource[T] {
+	s.noCreate = !creatable
+	return s
+}
+
+func (s *Resource[T]) creatable() bool { return !s.noCreate }
+
 // AllowUpdate decides who may update a record. The default is everyone in the panel.
 func (s *Resource[T]) AllowUpdate(f func(ctx context.Context, m *T) bool) *Resource[T] {
 	s.update = f
@@ -472,7 +482,10 @@ func (s *Resource[T]) permissions() []Permission {
 	s.addDelete()
 	list := []Permission{{Name: s.name + ".view", Label: "View", Group: s.label}}
 	if s.read != nil {
-		list = append(list, Permission{Name: s.name + ".create", Label: "Create", Group: s.label}, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
+		if !s.noCreate {
+			list = append(list, Permission{Name: s.name + ".create", Label: "Create", Group: s.label})
+		}
+		list = append(list, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
 	} else if s.hasEditable() || s.table.Reorderable != "" {
 		list = append(list, Permission{Name: s.name + ".update", Label: "Update", Group: s.label})
 	}
@@ -501,7 +514,7 @@ func (s *Resource[T]) canViewRecord(ctx context.Context, m *T) bool {
 }
 
 func (s *Resource[T]) canCreate(ctx context.Context) bool {
-	return s.read != nil && s.gate.allows(ctx, s.name+".create") && (s.create == nil || s.create(ctx))
+	return s.read != nil && !s.noCreate && s.gate.allows(ctx, s.name+".create") && (s.create == nil || s.create(ctx))
 }
 
 func (s *Resource[T]) canUpdate(ctx context.Context, m *T) bool {
@@ -559,6 +572,12 @@ func (s *Resource[T]) prepare() error {
 		errs = append(errs, err, s.fields[i].checkChoices(), s.fields[i].checkLinked(t))
 	}
 	errs = append(errs, s.checkForm())
+	if s.noCreate && s.create != nil {
+		errs = append(errs, fmt.Errorf("larakit: %s: it is not creatable, so AllowCreate has nothing to decide", s.name))
+	}
+	if s.noCreate && s.table.Importable != nil {
+		errs = append(errs, fmt.Errorf("larakit: %s: it is not creatable, so it can't be Importable", s.name))
+	}
 	if s.input != nil {
 		errs = append(errs, checkInput(s.name, s.input, s.fields))
 		errs = append(errs, s.copyErr)
@@ -667,6 +686,9 @@ func (s *Resource[T]) checkPageComponents() error {
 		}
 		if err := checkCustom(s.name+": page "+page, own[page], ""); err != nil {
 			return err
+		}
+		if page == "create" && s.noCreate {
+			return fmt.Errorf("larakit: %s: page create: the resource is not creatable", s.name)
 		}
 		if page == "view" && !s.viewable {
 			return fmt.Errorf("larakit: %s: page view: the resource has no view page; make it Viewable", s.name)

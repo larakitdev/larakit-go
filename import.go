@@ -74,7 +74,7 @@ func stripUTF8BOM(r io.Reader) io.Reader {
 
 func (s *Resource[T]) importCSV(r *web.Request) *web.Response {
 	cfg := s.table.Importable
-	if cfg == nil {
+	if cfg == nil || s.noCreate {
 		return web.Abort(404)
 	}
 	if !s.gate.allows(r, s.name+".create") || (s.create != nil && !s.create(r)) {

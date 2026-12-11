@@ -143,6 +143,10 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 		route.Post(base+"/{id}", seen(earlyForm))
 		route.Post(base+"/{id}/edit", seen(earlyForm))
 		route.Get(base+"/create", seen(func(r *web.Request) *web.Response {
+			if c, ok := f.(interface{ creatable() bool }); ok && !c.creatable() {
+				// A resource that never creates has no create page.
+				return web.Abort(404)
+			}
 			if !f.canCreate(r) {
 				return web.Abort(403)
 			}
