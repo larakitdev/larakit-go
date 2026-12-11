@@ -34,6 +34,8 @@ type Resource[T any] struct {
 	with            []string
 	read            func(r *web.Request) (func(m *T), error)
 	input           reflect.Type // the In of the form
+	copyErr         error        // why a Form without fill can't copy In to the model
+	forgotten       func() []string
 	update          func(ctx context.Context, m *T) bool
 	create          func(ctx context.Context) bool
 	view            func(ctx context.Context) bool
@@ -370,17 +372,46 @@ func (s *Resource[T]) start(ctx context.Context) *model.Builder[T] {
 }
 
 // Form sets the form. In is validated by its Rules, then fill copies it to the
-// model. Without Form the resource is read-only.
+// model. With a nil fill, Larakit copies each field of In to the model's field of
+// the same name (the column of its json name) and type, or a pointer to it on either
+// side; the panel doesn't start when a field has none, or is a relationship or a
+// password, which need fill. Without Form the resource is read-only.
 func (s *Resource[T]) Form[In any](fill func(in In, m *T), items ...Item) *Resource[T] {
 	s.items = items
 	s.input = reflect.TypeFor[In]()
 	s.fields, _ = layout(items)
+	s.copyErr, s.forgotten = nil, nil
 	fields := s.fields
+	if fill == nil {
+		plan, err := copyPlan(s.name, s.input, reflect.TypeFor[T](), fields)
+		s.copyErr = err
+		fill = func(in In, m *T) { copyInput(plan, reflect.ValueOf(in), reflect.ValueOf(m).Elem()) }
+	} else {
+		s.forgotten = func() []string {
+			return checkFill(s.name, s.input, reflect.TypeFor[T](), func(in, m reflect.Value) {
+				fill(in.Interface().(In), m.Interface().(*T))
+			})
+		}
+	}
 	s.read = func(r *web.Request) (func(m *T), error) {
 		in, err := validated[In](r, fields)
 		return func(m *T) { fill(in, m) }, err
 	}
 	return s
+}
+
+// forgottenCopies are larakit:doctor's warnings about the fields of In that fill never copies.
+func (s *Resource[T]) forgottenCopies() []string {
+	var out []string
+	if s.forgotten != nil {
+		out = s.forgotten()
+	}
+	for _, rel := range s.relations {
+		if rel, ok := rel.(interface{ forgottenCopies() []string }); ok {
+			out = append(out, rel.forgottenCopies()...)
+		}
+	}
+	return out
 }
 
 // AllowCreate decides who may create. The default is everyone in the panel.
@@ -530,6 +561,7 @@ func (s *Resource[T]) prepare() error {
 	errs = append(errs, s.checkForm())
 	if s.input != nil {
 		errs = append(errs, checkInput(s.name, s.input, s.fields))
+		errs = append(errs, s.copyErr)
 	}
 	if s.infolist != nil {
 		with, err := s.infolist.prepare(t, s.name)

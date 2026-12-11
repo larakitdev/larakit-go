@@ -91,6 +91,13 @@ func (s *Resource[T]) Relations(rels ...RelationSpec[T]) *Resource[T] {
 }
 
 func (rm *RelationManager[Parent, Child]) relName() string { return rm.name }
+
+func (rm *RelationManager[Parent, Child]) forgottenCopies() []string {
+	if rm.child == nil {
+		return nil
+	}
+	return rm.child.forgottenCopies()
+}
 func (rm *RelationManager[Parent, Child]) relIcon() string { return rm.icon }
 func (rm *RelationManager[Parent, Child]) relIcons() []string {
 	if rm.child == nil {

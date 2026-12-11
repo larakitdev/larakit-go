@@ -193,6 +193,7 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	}
 
 	out = append(out, componentFiles(p, componentsDir)...)
+	out = append(out, forgottenCopies(p)...)
 	out = append(out, pluginCopies(p, ".")...)
 
 	conn := db.From(ctx)
@@ -319,6 +320,24 @@ func componentFiles(p *Panel, dir string) []finding {
 			said = "The component that a screen names is in"
 		}
 		out = append(out, finding{0, fmt.Sprintf("%s %s.", said, dir)})
+	}
+	return out
+}
+
+// forgottenCopies warns about each field of a form's input that its fill never copies to the model's
+// field of the same name. A field can be left out on purpose, so it's a warning.
+func forgottenCopies(p *Panel) []finding {
+	var out []finding
+	seen := map[string]bool{}
+	for _, s := range p.screens {
+		if s, ok := s.(interface{ forgottenCopies() []string }); ok {
+			for _, message := range s.forgottenCopies() {
+				if !seen[message] {
+					seen[message] = true
+					out = append(out, finding{1, message})
+				}
+			}
+		}
 	}
 	return out
 }
