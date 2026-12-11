@@ -202,19 +202,25 @@ func (s *Resource[T]) index(r *web.Request) *web.Response {
 }
 
 func (s *Resource[T]) show(r *web.Request) *web.Response {
+	_, res := s.shown(r)
+	return res
+}
+
+// shown is show's answer and the record itself, a *T, which is nil when the answer is a failure.
+func (s *Resource[T]) shown(r *web.Request) (any, *web.Response) {
 	m, err := s.start(r).FromRoute(r, routeIDParam(r))
 	if err != nil {
-		return web.Fail(err)
+		return nil, web.Fail(err)
 	}
 	if !s.canViewRecord(r, &m) {
-		return web.Abort(404)
+		return nil, web.Abort(404)
 	}
 	if err := s.loadLinks(r, &m); err != nil {
-		return web.Fail(err)
+		return nil, web.Fail(err)
 	}
 	version, values, err := s.state(r, &m)
 	if err != nil {
-		return web.Fail(err)
+		return nil, web.Fail(err)
 	}
 	// The cells show it as the table does, such as on a view page.
 	cells := make(map[string]any, len(s.columns))
@@ -225,7 +231,7 @@ func (s *Resource[T]) show(r *web.Request) *web.Response {
 	if s.infolist != nil {
 		out["infolist"] = s.infolist.values(r, &m)
 	}
-	return web.JSON(out)
+	return &m, web.JSON(out)
 }
 
 func (s *Resource[T]) store(r *web.Request) *web.Response {

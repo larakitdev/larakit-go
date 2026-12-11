@@ -48,6 +48,7 @@ type Resource[T any] struct {
 	table           tableLook
 	viewable        bool
 	pageComponents  map[string]string
+	ownPageList     []*ResourcePage[T] // of Pages
 	global          bool
 	deletable       bool
 	mayDelete       func(ctx context.Context, m *T) bool
@@ -224,7 +225,7 @@ func (s *Resource[T]) DefaultPerPage(size int) *Resource[T] { s.size = size; ret
 // Visitors who may change it can go on to edit it.
 func (s *Resource[T]) Viewable() *Resource[T] { s.viewable = true; return s }
 
-// ResourcePages are a resource's own pages, which PageComponent can give to the application's own component.
+// ResourcePages are a resource's own pages, which Pages can give to the application's own component.
 var ResourcePages = []string{"list", "create", "edit", "view"}
 
 // PageComponent draws one of the resource's own pages, list, create, edit or view, with the application's own
@@ -232,6 +233,8 @@ var ResourcePages = []string{"list", "create", "edit", "view"}
 // The component gets everything Larakit's page gets and Default, Larakit's own page, to wrap. Saving, validation,
 // permissions and tenancy stay with the resource's routes. A custom create, edit or view page is always a page of
 // its own, also when the panel's forms open as a dialog or a drawer over the list.
+//
+// Deprecated: Use Pages with ListPage, CreatePage, EditPage or ViewPage.
 func (s *Resource[T]) PageComponent(page, component string) *Resource[T] {
 	if s.pageComponents == nil {
 		s.pageComponents = map[string]string{}
@@ -617,19 +620,20 @@ func (s *Resource[T]) prepare() error {
 	return errors.Join(errs...)
 }
 
-// ownPages are the components that draw the resource's own pages, by page.
-func (s *Resource[T]) ownPages() map[string]string { return s.pageComponents }
-
 // checkPageComponents checks the components that draw the resource's own pages.
 func (s *Resource[T]) checkPageComponents() error {
-	for _, page := range slices.Sorted(maps.Keys(s.pageComponents)) {
+	if err := s.checkOwnPages(); err != nil {
+		return err
+	}
+	own := s.ownPages()
+	for _, page := range slices.Sorted(maps.Keys(own)) {
 		if !slices.Contains(ResourcePages, page) {
 			return fmt.Errorf("larakit: %s: there is no page %q of a resource; there are %s", s.name, page, strings.Join(ResourcePages, ", "))
 		}
-		if s.pageComponents[page] == "" {
+		if own[page] == "" {
 			return fmt.Errorf("larakit: %s: page %s: name its component", s.name, page)
 		}
-		if err := checkCustom(s.name+": page "+page, s.pageComponents[page], ""); err != nil {
+		if err := checkCustom(s.name+": page "+page, own[page], ""); err != nil {
 			return err
 		}
 		if page == "view" && !s.viewable {
@@ -709,8 +713,8 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	if s.infolist != nil {
 		out["infolist"] = s.infolist.define(ctx)
 	}
-	if len(s.pageComponents) > 0 {
-		out["pageComponents"] = maps.Clone(s.pageComponents)
+	if own := s.ownPages(); len(own) > 0 {
+		out["pageComponents"] = maps.Clone(own)
 	}
 	if rels := s.defineRelations(ctx); len(rels) > 0 {
 		out["relations"] = rels

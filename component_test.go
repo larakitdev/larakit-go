@@ -245,3 +245,47 @@ func TestDoctorFindsAResourcePageComponent(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// Pages fills the same page components as PageComponent, which larakit:doctor finds.
+func TestResourcePagesFillPageComponents(t *testing.T) {
+	type note struct{ ID int }
+	res := For[note]("notes", "Notes").Viewable().Pages(ListPage[note]("notes/List"), ViewPage[note]("notes/View")).
+		PageComponent("edit", "notes/Edit")
+	got, _ := res.define(context.Background())["pageComponents"].(map[string]string)
+	if got["list"] != "notes/List" || got["view"] != "notes/View" || got["edit"] != "notes/Edit" || len(got) != 3 {
+		t.Errorf("the definition is %v", got)
+	}
+	// Each call sets the pages anew.
+	res.Pages(CreatePage[note]("notes/Create"))
+	got, _ = res.define(context.Background())["pageComponents"].(map[string]string)
+	if got["create"] != "notes/Create" || got["list"] != "" || len(got) != 2 {
+		t.Errorf("the definition is %v", got)
+	}
+	p := &Panel{screens: []Screen{For[note]("notes", "Notes").Pages(EditPage[note]("notes/Edit"))}}
+	found := componentFiles(p, t.TempDir())
+	if len(found) != 1 || found[0].level != 2 || !strings.Contains(found[0].message, "notes/Edit.tsx is missing, which draws the edit page of notes.") {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// Pages is checked as PageComponent is, and a page may be given once.
+func TestResourcePagesAreChecked(t *testing.T) {
+	type note struct{ ID int }
+	for _, tc := range []struct {
+		res  *Resource[note]
+		want string
+	}{
+		{For[note]("notes", "Notes").Pages(ListPage[note]("notes/List"), EditPage[note]("notes/Edit"), CreatePage[note]("notes/Create")), ""},
+		{For[note]("notes", "Notes").Viewable().Pages(ViewPage[note]("notes/View")), ""},
+		{For[note]("notes", "Notes").Pages(EditPage[note]("")), "notes: page edit: name its component"},
+		{For[note]("notes", "Notes").Pages(EditPage[note]("../Edit")), `notes: page edit: the component "../Edit" is not a path under resources/js/larakit/components`},
+		{For[note]("notes", "Notes").Pages(ViewPage[note]("notes/View")), "notes: page view: the resource has no view page; make it Viewable"},
+		{For[note]("notes", "Notes").Pages(EditPage[note]("notes/Edit"), EditPage[note]("notes/Other")), "larakit: notes: page edit is given twice"},
+		{For[note]("notes", "Notes").PageComponent("edit", "notes/Edit").Pages(EditPage[note]("notes/Other")), "larakit: notes: page edit is given twice"},
+	} {
+		err := tc.res.checkPageComponents()
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("got %v, want %q", err, tc.want)
+		}
+	}
+}
