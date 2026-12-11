@@ -7,12 +7,13 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Column is one table column.
 type Column struct {
 	Key       string         `json:"key"`
-	Label     string         `json:"label"`
+	Text      string         `json:"label"`
 	Type      string         `json:"type"`
 	CanSort   bool           `json:"sortable"`
 	CanSearch bool           `json:"searchable"`
@@ -26,16 +27,51 @@ type Column struct {
 	place     place
 	below     string
 	under     path
+	problem   string // a mistake found while the column was built, reported by the panel check
+	wantsBool bool   // the column shows a yes or no, so its field must be a bool
+}
+
+// TextColumn shows a column, such as "title" or "user.name", as text. Its label is made from the key:
+// published_at is "Published at". [Column.Label] replaces it, and [Column.Badge] shows it as a badge.
+func TextColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "text"} }
+
+// IconColumn shows a bool column as a check or a cross. Its label is made from the key.
+func IconColumn(key string) Column {
+	return Column{Key: key, Text: labelOf(key), Type: "boolean", wantsBool: true}
+}
+
+// ImageColumn shows a column that holds the address of a picture. Its label is made from the key.
+func ImageColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "image"} }
+
+// ColorColumn shows a column that holds a CSS color, such as "#bef264". Its label is made from the key.
+func ColorColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "color"} }
+
+// labelOf is the label made from a key: "published_at" is "Published at" and "user.name" is "User name".
+func labelOf(key string) string {
+	return upperFirst(strings.NewReplacer("_", " ", ".", " ").Replace(key))
+}
+
+// Label replaces the column's label.
+func (c Column) Label(text string) Column { c.Text = text; return c }
+
+// Badge shows a text column's value as a badge.
+func (c Column) Badge() Column {
+	if c.Type == "text" {
+		c.Type = "badge"
+	} else {
+		c.problem = "only a text column is shown as a badge"
+	}
+	return c
 }
 
 // Text shows a column, such as "title" or "user.name".
-func Text(key, label string) Column { return Column{Key: key, Label: label, Type: "text"} }
+func Text(key, label string) Column { return Column{Key: key, Text: label, Type: "text"} }
 
 // Badge shows a column as a badge.
-func Badge(key, label string) Column { return Column{Key: key, Label: label, Type: "badge"} }
+func Badge(key, label string) Column { return Column{Key: key, Text: label, Type: "badge"} }
 
 // Custom shows a column with a plugin's component. kind is "plugin/name".
-func Custom(kind, key, label string) Column { return Column{Key: key, Label: label, Type: kind} }
+func Custom(kind, key, label string) Column { return Column{Key: key, Text: label, Type: kind} }
 
 // Component draws the column's cells with the application's own React component instead of Larakit's:
 // Component("OrderStatus") is resources/js/larakit/components/OrderStatus.tsx. The component gets the value, the
@@ -90,13 +126,13 @@ var (
 )
 
 // Bool shows a column as a check or a cross.
-func Bool(key, label string) Column { return Column{Key: key, Label: label, Type: "boolean"} }
+func Bool(key, label string) Column { return Column{Key: key, Text: label, Type: "boolean"} }
 
 // Image shows a column that holds the address of a picture.
-func Image(key, label string) Column { return Column{Key: key, Label: label, Type: "image"} }
+func Image(key, label string) Column { return Column{Key: key, Text: label, Type: "image"} }
 
 // Color shows a column that holds a CSS color, such as "#bef264".
-func Color(key, label string) Column { return Column{Key: key, Label: label, Type: "color"} }
+func Color(key, label string) Column { return Column{Key: key, Text: label, Type: "color"} }
 
 // Date shows a time as a date, in the visitor's language and time zone.
 func (c Column) Date() Column { c.Look.Format = "date"; return c }
@@ -211,6 +247,12 @@ func (c *Column) prepareWith(t reflect.Type, find func(reflect.Type, string) (pa
 	l := c.Look
 	bad := func(problem string) error { return fmt.Errorf("larakit: column %s: %s", c.Key, problem) }
 	var errs []error
+	if c.problem != "" {
+		errs = append(errs, bad(c.problem))
+	}
+	if c.wantsBool && !holdsBool(c.path.leafType(t)) {
+		errs = append(errs, bad("an icon column shows a bool"))
+	}
 	if l.Format == "money" && !currency.MatchString(l.Currency) {
 		errs = append(errs, bad("a currency has three capital letters, such as EUR"))
 	}
@@ -252,6 +294,15 @@ func (c *Column) prepareWith(t reflect.Type, find func(reflect.Type, string) (pa
 		errs = append(errs, checkSummaries(*c, c.path.leafType(t)))
 	}
 	return errors.Join(errs...)
+}
+
+// holdsBool says whether a field of type t may hold a bool: bool, *bool, or an interface, as a value of a map
+// such as JSON gave may hold anything.
+func holdsBool(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.Bool || t.Kind() == reflect.Interface
 }
 
 // relations are the relationships that the column reads.

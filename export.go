@@ -86,7 +86,7 @@ func writeCSV[T any](w io.Writer, cols []Column, items []T) error {
 	cw.UseCRLF = true
 	header := make([]string, len(cols))
 	for i, c := range cols {
-		header[i] = csvSafe(c.Label)
+		header[i] = csvSafe(c.Text)
 	}
 	if err := cw.Write(header); err != nil {
 		return err
