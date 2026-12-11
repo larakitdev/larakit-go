@@ -40,6 +40,8 @@ type Screen interface {
 	lookup(r *web.Request, text string) (map[string]any, error)
 	// badge is the number next to the screen in the menu. It is 0 without one.
 	badge(ctx context.Context) (int, error)
+	// menuGroup is the heading the screen is under in the menu. It is "" without one.
+	menuGroup() string
 }
 
 // Panel is a Laravel package that serves an admin panel.
@@ -73,6 +75,9 @@ type Panel struct {
 	Dashboard []*Widget
 	// Pages are pages of their own in the menu, after the screens: a heading, buttons and widgets.
 	Pages []*Page
+	// MenuGroups orders the headings of the menu, such as []string{"Dashboards", "User management"}. The groups it
+	// doesn't list come after, in the order of their first entry. Entries without a group stay first.
+	MenuGroups []string
 	// Dates puts a date filter on the dashboard, which starts with this many last days.
 	// Widgets read the choice with [Dates]. 0 is no filter.
 	Dates int
@@ -216,6 +221,9 @@ func (p *Panel) Check() error {
 		}
 	}
 	if err := p.checkBar(types); err != nil {
+		return err
+	}
+	if err := p.checkMenuGroups(); err != nil {
 		return err
 	}
 	widgets := map[string]bool{}

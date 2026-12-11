@@ -123,6 +123,8 @@ func (s *rolesScreen) lookup(*web.Request, string) (map[string]any, error) { ret
 
 func (s *rolesScreen) badge(context.Context) (int, error) { return 0, nil }
 
+func (s *rolesScreen) menuGroup() string { return s.group }
+
 func (s *rolesScreen) columns(ctx context.Context) []Column {
 	return []Column{
 		Text("name", say(ctx, "roles.key")).Sortable().Searchable(),

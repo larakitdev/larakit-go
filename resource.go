@@ -267,6 +267,8 @@ func (s *Resource[T]) badge(ctx context.Context) (int, error) {
 // Group puts the screen below a heading in the menu.
 func (s *Resource[T]) Group(heading string) *Resource[T] { s.group = heading; return s }
 
+func (s *Resource[T]) menuGroup() string { return s.group }
+
 // IconActions shows the buttons of a row as icons only. A button without an icon keeps its text.
 func (s *Resource[T]) IconActions() *Resource[T] { s.table.IconActions = true; return s }
 

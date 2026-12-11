@@ -364,6 +364,8 @@ func (d *DataScreen[Row]) lookup(r *web.Request, text string) (map[string]any, e
 
 func (d *DataScreen[Row]) badge(context.Context) (int, error) { return 0, nil }
 
+func (d *DataScreen[Row]) menuGroup() string { return d.group }
+
 func (d *DataScreen[Row]) routes(route *routing.Router, prefix string) {
 	base := prefix + "/api/" + d.name
 	seen := func(h func(r *web.Request) *web.Response) func(r *web.Request) *web.Response {
