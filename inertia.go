@@ -78,6 +78,7 @@ func (p *Panel) inertiaRoutes(route *routing.Router) {
 	route.Post(p.Path+"/preview", p.startPreview)
 	route.Delete(p.Path+"/preview", p.endPreview)
 	route.Post(p.Path+"/tenant", p.chooseTenant)
+	route.Post(p.Path+"/mode", p.chooseMode)
 	for _, pg := range p.Pages {
 		route.Post(p.Path+"/"+pg.name, func(r *web.Request) *web.Response {
 			if !pg.allowed(r) {
@@ -401,7 +402,7 @@ const pageProtocol = 2
 
 // panelKeys are what the larakit prop keeps of the panel's definition: what draws the layout around a page.
 var panelKeys = []string{"name", "logo", "logoDark", "icons", "locale", "dir", "messages", "dates", "theme", "layout",
-	"parts", "user", "userMenu", "links", "notifications", "profile", "topbarActions", "preview", "hooks", "tenancy"}
+	"parts", "user", "userMenu", "links", "notifications", "profile", "topbarActions", "preview", "hooks", "tenancy", "mode"}
 
 // panelProp is the panel as every Inertia page carries it: the layout, who is signed in, the texts and the menu.
 // The definition of a screen goes only with its own page, as screen, so the first visit doesn't carry every

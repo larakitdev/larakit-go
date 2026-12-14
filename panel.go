@@ -455,6 +455,9 @@ func (p *Panel) definition(r *web.Request) map[string]any {
 	if actions := p.defineTopbarActions(r); len(actions) > 0 {
 		out["topbarActions"] = actions
 	}
+	if mode := visitorMode(r); mode != "" {
+		out["mode"] = mode
+	}
 	if g, ok := r.Value(givenKey{}).(*granted); ok && g.preview != nil {
 		out["preview"] = g.preview
 	}

@@ -11,8 +11,9 @@ const previewKey = "larakit.preview"
 
 // previewing is the role the request sees the panel as, which the session keeps.
 func (p *Panel) previewing(r *web.Request) string {
-	if r.URL.Path == p.Path+"/preview" || r.URL.Path == p.Path+"/tenant" || !r.HasSession() {
-		// Starting or ending a preview, or choosing a tenant (which ends it), is not a change the preview would refuse.
+	if r.URL.Path == p.Path+"/preview" || r.URL.Path == p.Path+"/tenant" || r.URL.Path == p.Path+"/mode" || !r.HasSession() {
+		// Starting or ending a preview, choosing a tenant (which ends it) or choosing light or dark is not a change the
+		// preview would refuse.
 		return ""
 	}
 	as, _ := r.Session().Get(previewKey).(string)

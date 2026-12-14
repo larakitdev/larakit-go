@@ -371,8 +371,12 @@ func (a *AuthPages) page(kind string) func(r *web.Request) *web.Response {
 func (a *AuthPages) info(r *web.Request) map[string]any {
 	p := a.panel
 	locale, _, dir, messages := p.resolveLocale(r)
-	return map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
+	out := map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
 		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset}
+	if mode := visitorMode(r); mode != "" {
+		out["mode"] = mode
+	}
+	return out
 }
 
 type signInBody struct {
