@@ -509,7 +509,10 @@ func dashboard() []*larakit.Widget {
 		}),
 		larakit.List("latest", "Latest posts", 5, func(_ context.Context, q *model.Builder[Post]) *model.Builder[Post] {
 			return q.OrderByDesc("id")
-		}, larakit.Text("title", "Title"), larakit.Text("user.name", "Author"), larakit.Badge("status", "Status")).Wide(),
+		}, larakit.Text("title", "Title"), larakit.Text("user.name", "Author"), larakit.Badge("status", "Status"),
+			// Its label is made from the key, and lang/tr.json says it in Turkish; labels.title is not used for the
+			// title column, whose label is written.
+			larakit.TextColumn("category")).Wide(),
 		larakit.Stats("secret", "Secret", func(context.Context) ([]larakit.Stat, error) { return nil, nil }).
 			Allow(func(context.Context) bool { return false }),
 	}
@@ -645,7 +648,7 @@ func Options() laravel.Options {
 			Dates:     7,
 			// Tests pick the language with a header; a real app reads the user or session.
 			LocaleOf:     func(r *web.Request) string { return r.Header.Get("X-Lang") },
-			Translations: map[string]map[string]string{"tr": {"form.save": "Kaydet!"}},
+			Translations: map[string]map[string]string{"tr": {"form.save": "Kaydet!", "labels.title": "Başlık"}},
 			LangFS:       langFiles(),
 			User: func(*web.Request) *larakit.Visitor {
 				return &larakit.Visitor{Name: "Ada Lovelace", Detail: "ada@example.com"}

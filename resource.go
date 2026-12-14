@@ -742,7 +742,7 @@ func (s *Resource[T]) define(ctx context.Context) map[string]any {
 	}
 	out := map[string]any{
 		"name": s.name, "label": s.label, "icon": s.icon, "group": s.group, "canCreate": s.canCreate(ctx), "view": s.viewable,
-		"columns": append([]Column{}, s.columns...), "fields": s.formFields(ctx), "form": s.formLayout(), "actions": actions,
+		"columns": columnsIn(ctx, s.columns), "fields": s.formFields(ctx), "form": s.formLayout(), "actions": actions,
 		"filters": filters, "bulk": bulk, "headerActions": s.headerInfo(ctx), "sort": s.sort, "perPage": s.size, "perPages": s.sizes, "table": s.look(),
 	}
 	if s.global {

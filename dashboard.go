@@ -268,7 +268,7 @@ func List[T any](name, label string, limit int, query func(ctx context.Context, 
 			return nil, err
 		}
 		heads := make([]map[string]any, 0, len(columns))
-		for _, c := range columns {
+		for _, c := range columnsIn(ctx, columns) {
 			heads = append(heads, map[string]any{"key": c.Key, "label": c.Text, "type": c.Type, "props": c.Settings, "look": c.Look})
 		}
 		rows := make([]map[string]any, 0, len(items))

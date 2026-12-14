@@ -157,7 +157,7 @@ func (s *Resource[T]) export(r *web.Request) *web.Response {
 		return web.Invalid("ids", "These are more than 5000 records. Filter them first.")
 	}
 	items = slices.DeleteFunc(items, func(m T) bool { return !s.canViewRecord(r, &m) })
-	cols := exportColumns(s.columns, cmp.Or(q.Get("columns"), q.Get("shown")))
+	cols := columnsIn(r, exportColumns(s.columns, cmp.Or(q.Get("columns"), q.Get("shown"))))
 	return web.StreamDownload(s.name+".csv", func(w io.Writer) error {
 		return writeCSV(w, cols, items)
 	}).WithHeader("Content-Type", "text/csv; charset=utf-8")

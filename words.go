@@ -24,15 +24,7 @@ type words struct {
 // say is the text with this key in the visitor's language, with each {name} of vars (name,
 // value pairs) filled in. Outside the panel it is English.
 func say(ctx context.Context, key string, vars ...any) string {
-	var m map[string]string
-	if w, ok := ctx.Value(wordsKey{}).(*words); ok {
-		w.once.Do(func() { _, _, _, w.m = w.p.resolveLocale(w.r) })
-		m = w.m
-	} else {
-		initBuiltInLocales()
-		m = builtInMessages["en"]
-	}
-	text, ok := m[key]
+	text, ok := messagesOf(ctx)[key]
 	if !ok {
 		initBuiltInLocales()
 		text = builtInMessages["en"][key]
@@ -41,6 +33,27 @@ func say(ctx context.Context, key string, vars ...any) string {
 		text = strings.ReplaceAll(text, "{"+fmt.Sprint(vars[i])+"}", fmt.Sprint(vars[i+1]))
 	}
 	return text
+}
+
+// messagesOf are the panel's texts in the visitor's language. Outside the panel they are English.
+func messagesOf(ctx context.Context) map[string]string {
+	if w, ok := ctx.Value(wordsKey{}).(*words); ok {
+		w.once.Do(func() { _, _, _, w.m = w.p.resolveLocale(w.r) })
+		return w.m
+	}
+	initBuiltInLocales()
+	return builtInMessages["en"]
+}
+
+// labelIn is a label made from a key in the visitor's language: the panel's text labels.<key> (such as
+// labels.published_at or labels.user.name) when the application gave one, in a lang file or Translations, and
+// made, the English label made from the key, when it didn't. A label the application wrote itself is not
+// looked up.
+func labelIn(ctx context.Context, key, made string) string {
+	if text := messagesOf(ctx)["labels."+key]; text != "" {
+		return text
+	}
+	return made
 }
 
 // ownWords are the panel's own English labels, which are said in the visitor's language. A

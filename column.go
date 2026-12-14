@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -29,30 +30,55 @@ type Column struct {
 	under     path
 	problem   string // a mistake found while the column was built, reported by the panel check
 	wantsBool bool   // the column shows a yes or no, so its field must be a bool
+	made      bool   // the label was made from the key, so the visitor's language may have its own (see [labelIn])
 }
 
 // TextColumn shows a column, such as "title" or "user.name", as text. Its label is made from the key:
-// published_at is "Published at". [Column.Label] replaces it, and [Column.Badge] shows it as a badge.
-func TextColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "text"} }
+// published_at is "Published at", or the panel's text labels.published_at in the visitor's language when
+// there is one. [Column.Label] replaces it, and [Column.Badge] shows it as a badge.
+func TextColumn(key string) Column {
+	return Column{Key: key, Text: labelOf(key), Type: "text", made: true}
+}
 
 // IconColumn shows a bool column as a check or a cross. Its label is made from the key.
 func IconColumn(key string) Column {
-	return Column{Key: key, Text: labelOf(key), Type: "boolean", wantsBool: true}
+	return Column{Key: key, Text: labelOf(key), Type: "boolean", wantsBool: true, made: true}
 }
 
 // ImageColumn shows a column that holds the address of a picture. Its label is made from the key.
-func ImageColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "image"} }
+func ImageColumn(key string) Column {
+	return Column{Key: key, Text: labelOf(key), Type: "image", made: true}
+}
 
 // ColorColumn shows a column that holds a CSS color, such as "#bef264". Its label is made from the key.
-func ColorColumn(key string) Column { return Column{Key: key, Text: labelOf(key), Type: "color"} }
+func ColorColumn(key string) Column {
+	return Column{Key: key, Text: labelOf(key), Type: "color", made: true}
+}
 
 // labelOf is the label made from a key: "published_at" is "Published at" and "user.name" is "User name".
 func labelOf(key string) string {
 	return upperFirst(strings.NewReplacer("_", " ", ".", " ").Replace(key))
 }
 
-// Label replaces the column's label.
-func (c Column) Label(text string) Column { c.Text = text; return c }
+// Label replaces the column's label. It is shown as it is written, in every language.
+func (c Column) Label(text string) Column { c.Text, c.made = text, false; return c }
+
+// inLanguage is the column with its made label in the visitor's language.
+func (c Column) inLanguage(ctx context.Context) Column {
+	if c.made {
+		c.Text = labelIn(ctx, c.Key, c.Text)
+	}
+	return c
+}
+
+// columnsIn are the columns with their made labels in the visitor's language.
+func columnsIn(ctx context.Context, columns []Column) []Column {
+	out := make([]Column, len(columns))
+	for i, c := range columns {
+		out[i] = c.inLanguage(ctx)
+	}
+	return out
+}
 
 // Badge shows a text column's value as a badge.
 func (c Column) Badge() Column {

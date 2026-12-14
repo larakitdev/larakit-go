@@ -298,7 +298,7 @@ func (d *DataScreen[Row]) define(ctx context.Context) map[string]any {
 	out := map[string]any{
 		"name": d.name, "label": d.label, "icon": d.icon, "group": d.group,
 		"canCreate": false, "view": false,
-		"columns": append([]Column{}, d.columns...),
+		"columns": columnsIn(ctx, d.columns),
 		"fields":  []Field{}, "form": map[string]any{"fields": []Field{}, "items": []any{}, "columns": 1},
 		"actions": actions, "filters": []Field{}, "bulk": []action.Info{},
 		"headerActions": headers, "sort": d.sort, "perPage": d.size, "perPages": d.sizes, "table": d.look(),
@@ -615,7 +615,7 @@ func (d *DataScreen[Row]) export(r *web.Request) *web.Response {
 	for i := range filtered {
 		items[i] = filtered[i].row
 	}
-	cols := exportColumns(d.columns, cmp.Or(q.Get("columns"), q.Get("shown")))
+	cols := columnsIn(r, exportColumns(d.columns, cmp.Or(q.Get("columns"), q.Get("shown"))))
 	return web.StreamDownload(d.name+".csv", func(w io.Writer) error {
 		return writeCSV(w, cols, items)
 	}).WithHeader("Content-Type", "text/csv; charset=utf-8")
