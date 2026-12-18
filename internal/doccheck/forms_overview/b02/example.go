@@ -14,7 +14,7 @@ import (
 func Categories() *larakit.Resource[models.Category] {
 	categories := larakit.For[models.Category]("categories", "Categories").Columns(larakit.Text("name", "Name"))
 	return categories.Form[models.CategoryInput](nil,
-		larakit.TextInput("name", "Name").Required(),
-		larakit.TextInput("slug", "Slug").Required(),
+		larakit.TextInput("name").Required(),
+		larakit.TextInput("slug").Required(),
 	)
 }

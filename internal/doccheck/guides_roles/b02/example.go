@@ -21,7 +21,7 @@ func Users() *larakit.Resource[models.User] {
 		// People are added with npx larakit make user, not here.
 		AllowCreate(func(context.Context) bool { return false }).
 		Form(func(in models.UserInput, u *models.User) { u.Name = in.Name },
-			larakit.TextInput("name", "Name").Required(),
-			larakit.RolesField("Roles"),
+			larakit.TextInput("name").Required(),
+			larakit.RolesField(),
 		)
 }

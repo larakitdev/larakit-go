@@ -148,6 +148,14 @@ func (f *PostInput) Rules() validation.Rules {
 
 var tags = []string{"go", "rust", "php", "design", "speed", "security"}
 
+func tagChoices() []larakit.Choice {
+	var list []larakit.Choice
+	for _, t := range tags {
+		list = append(list, larakit.Choice{Value: t, Label: t})
+	}
+	return list
+}
+
 func fill(in PostInput, p *Post) {
 	if p.UserID == 0 {
 		p.UserID, p.Group, p.Rating = 1, "news", "0"
@@ -204,7 +212,7 @@ func Posts() *larakit.Resource[Post] {
 				larakit.Choice{Value: "fix", Label: "Bug fix", Group: "Releases"},
 				larakit.Choice{Value: "feature", Label: "New feature", Group: "Releases"},
 			).Searchable().Clearable().Placeholder("No category"),
-			larakit.Select("tags", "Tags", tags...).Multiple().Searchable().MaxItems(3),
+			larakit.Select("tags").Choices(tagChoices()...).Multiple().Searchable().MaxItems(3),
 			larakit.SelectMany[Topic]("topics", "Topics", "name", nil).MaxItems(5).
 				Creating(addTopic, larakit.TextInput("name", "Name")),
 			larakit.Textarea("note", "Publishing note").VisibleWhen("status", "published"),

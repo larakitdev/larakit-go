@@ -28,8 +28,8 @@ type PageForm struct {
 // a message:
 //
 //	larakit.NewPageForm(loadSettings, saveSettings,
-//		larakit.TextInput("name", "Shop name"),
-//		larakit.Toggle("open", "Open"))
+//		larakit.TextInput("name").Label("Shop name"),
+//		larakit.Toggle("open"))
 func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(ctx context.Context, in In) (string, error), items ...Item) *PageForm {
 	fields, _ := layout(items)
 	return &PageForm{
@@ -124,7 +124,7 @@ func (f *PageForm) shown(ctx context.Context) []Field {
 		if !field.open(ctx, Edit) {
 			field.DisabledIn = []string{Create, Edit}
 		}
-		list = append(list, field)
+		list = append(list, field.inLanguage(ctx))
 	}
 	return list
 }

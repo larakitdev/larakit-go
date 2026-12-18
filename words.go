@@ -84,8 +84,12 @@ func word(ctx context.Context, text string) string {
 	return text
 }
 
-// said is an action with the panel's own label and question in the visitor's language.
+// said is an action with the panel's own label and question, and the made labels of its form, in the
+// visitor's language.
 func said(ctx context.Context, a action.Info) action.Info {
 	a.Text, a.Question = word(ctx, a.Text), word(ctx, a.Question)
+	if fields, ok := a.Form.([]Field); ok {
+		a.Form = fieldsIn(ctx, fields)
+	}
 	return a
 }

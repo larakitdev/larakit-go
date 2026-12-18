@@ -21,9 +21,12 @@ func Posts() *larakit.Resource[models.Post] {
 		Form(func(in models.PostInput, p *models.Post) {
 			p.Title, p.Body, p.Status, p.UserID = in.Title, in.Body, in.Status, in.UserID
 		},
-			larakit.TextInput("title", "Title").Required(),
-			larakit.Textarea("body", "Body").Rows(8).Required(),
+			larakit.TextInput("title").Required(),
+			larakit.Textarea("body").Rows(8).Required(),
 			larakit.SelectFrom[models.User]("user_id", "Author", "name", nil).Required(),
-			larakit.Select("status", "Status", "draft", "published").Default("draft").Required(),
+			larakit.Select("status").Choices(
+				larakit.Choice{Value: "draft", Label: "Draft"},
+				larakit.Choice{Value: "published", Label: "Published"},
+			).Default("draft").Required(),
 		)
 }

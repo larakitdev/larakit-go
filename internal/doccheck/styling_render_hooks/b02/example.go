@@ -34,6 +34,6 @@ func Panel() *larakit.Panel {
 		}).Icon("refresh").Soft().Confirm("Sync the shop now?"),
 		larakit.HeaderAsk("announce", "Announce", func(ctx context.Context, in Announcement) (string, error) {
 			return "Sent: " + in.Text, nil
-		}, larakit.Textarea("text", "Message").Required()).Icon("message").SlideOver(),
+		}, larakit.Textarea("text").Label("Message").Required()).Icon("message").SlideOver(),
 	)
 }

@@ -29,7 +29,7 @@ func Posts() *larakit.Resource[models.Post] {
 		Icon("file").
 		Viewable().
 		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status")).
-		Infolist(larakit.TextEntry("title", "Title"), larakit.MarkdownEntry("body", "Body")).
+		Infolist(larakit.TextEntry("title"), larakit.MarkdownEntry("body")).
 		Pages(
 			larakit.ListPage[models.Post]("posts/List").
 				Load(func(ctx context.Context, _ *models.Post) (map[string]any, error) {

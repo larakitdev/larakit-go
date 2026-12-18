@@ -31,7 +31,7 @@ type Filter[T any] struct {
 type applyFunc[T any] = func(ctx context.Context, q *model.Builder[T], values []string) *model.Builder[T]
 
 func filter[T any](kind, name, label string) Filter[T] {
-	return Filter[T]{field: Field{Key: name, Label: label, Type: kind}, column: name}
+	return Filter[T]{field: Field{Key: name, Text: label, Type: kind}, column: name}
 }
 
 // SelectFilter keeps the records whose column has the chosen value. name is the column.
@@ -49,7 +49,7 @@ func SelectFilter[T any](name, label string, choices ...Choice) Filter[T] {
 // name is the column with R's key. query limits the records to choose from, nil is all of them.
 func SelectFilterFrom[T, R any](name, label, column string, query func(ctx context.Context, q *model.Builder[R]) *model.Builder[R]) Filter[T] {
 	f := filter[T]("select", name, label)
-	f.field = SelectFrom[R](name, label, column, query)
+	f.field = SelectFrom[R](name, label, column, query).Label(label)
 	f.field.Choosing.Clearable = true
 	return f
 }
@@ -169,7 +169,7 @@ func (f *Filter[T]) prepare() error {
 		f.apply, f.check = f.build(f.column)
 	}
 	name := f.field.Key
-	if name == "" || f.field.Label == "" {
+	if name == "" || f.field.Text == "" {
 		return fmt.Errorf("larakit: filter %q needs a name and a label", name)
 	}
 	var errs []error

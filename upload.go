@@ -37,8 +37,11 @@ type FileSettings struct {
 // FileUpload uploads a file to a storage disk. The model keeps its path, or a list of
 // paths with [Field.Multiple]. Files are stored under random names in the screen's name,
 // or in [Field.Directory], on the default disk or [Field.Disk].
-func FileUpload(key, label string) Field {
-	return Field{Key: key, Label: label, Type: "file", File: &FileSettings{MaxSize: 10240}}
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func FileUpload(key string, label ...string) Field {
+	f := field("file", key, label)
+	f.File = &FileSettings{MaxSize: 10240}
+	return f
 }
 
 func (f Field) files(change func(s *FileSettings)) Field {

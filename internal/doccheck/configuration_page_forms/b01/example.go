@@ -36,8 +36,8 @@ func Settings() *larakit.Page {
 	return larakit.NewPage("settings", "Settings").
 		Icon("gear").
 		Form(larakit.NewPageForm(loadSettings, saveSettings,
-			larakit.TextInput("name", "Shop name").Required(),
-			larakit.Toggle("open", "Open for orders"),
+			larakit.TextInput("name").Label("Shop name").Required(),
+			larakit.Toggle("open").Label("Open for orders"),
 		))
 }
 

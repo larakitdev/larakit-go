@@ -17,12 +17,12 @@ func Products() *larakit.Resource[models.Product] {
 			larakit.Text("sku", "SKU"),
 		).
 		Form(fillProduct,
-			larakit.TextInput("name", "Name").Required().MaxLength(100).Autofocus(),
-			larakit.TextInput("sku", "SKU").Required().Mask("aaa-9999").Placeholder("ABC-1234").Copyable(),
-			larakit.TextInput("price", "Price").Integer().Min(0).Suffix("cents").Helper("1999 is 19.99."),
-			larakit.TextInput("stock", "Stock").Integer().Min(0),
-			larakit.Toggle("active", "For sale").OnColor("success").Default(true),
-			larakit.FileUpload("photo", "Photo").Image().SpanFull(),
+			larakit.TextInput("name").Required().MaxLength(100).Autofocus(),
+			larakit.TextInput("sku").Label("SKU").Required().Mask("aaa-9999").Placeholder("ABC-1234").Copyable(),
+			larakit.TextInput("price").Integer().Min(0).Suffix("cents").Helper("1999 is 19.99."),
+			larakit.TextInput("stock").Integer().Min(0),
+			larakit.Toggle("active").Label("For sale").OnColor("success").Default(true),
+			larakit.FileUpload("photo").Image().SpanFull(),
 		).
 		FormColumns(2)
 }

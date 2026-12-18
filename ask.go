@@ -17,7 +17,7 @@ type None struct{}
 // they typed, validated by the rules of In:
 //
 //	larakit.Ask("reject", "Reject", func(ctx context.Context, p *Post, in Reason) (string, error) {...},
-//		larakit.Textarea("reason", "Reason"))
+//		larakit.Textarea("reason"))
 func Ask[T, In any](name, label string, run func(ctx context.Context, m *T, in In) (string, error), fields ...Field) action.Action[T] {
 	a := action.New(name, label, func(ctx context.Context, m *T) (string, error) {
 		r, ok := ctx.(*web.Request)

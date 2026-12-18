@@ -40,11 +40,14 @@ func Posts() *larakit.Resource[models.Post] {
 		Icon("file").
 		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status")).
 		Form(fillPost,
-			larakit.TextInput("title", "Title").Required(),
-			larakit.Select("status", "Status", "draft", "published").Default("draft").Required().
+			larakit.TextInput("title").Required(),
+			larakit.Select("status").Choices(
+				larakit.Choice{Value: "draft", Label: "Draft"},
+				larakit.Choice{Value: "published", Label: "Published"},
+			).Default("draft").Required().
 				AllowChange(isOwner),
 			larakit.SelectFrom[models.User]("user_id", "Author", "name", nil).Required(),
-			larakit.Toggle("featured", "Featured").AllowSee(isOwner),
+			larakit.Toggle("featured").AllowSee(isOwner),
 		).
 		AllowViewRecord(func(ctx context.Context, p *models.Post) bool {
 			return p.Status == "published" || wrote(ctx, p)

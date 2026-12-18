@@ -39,7 +39,7 @@ func Posts() *larakit.Resource[models.Post] {
 		Actions(
 			action.New("publish", "Publish", publish).Icon("send").Authorize(isDraft),
 			larakit.Ask("send-back", "Send back", sendBack,
-				larakit.Textarea("text", "Reason").Required().MaxLength(200),
+				larakit.Textarea("text").Label("Reason").Required().MaxLength(200),
 			).Icon("x").Authorize(isPublished),
 			action.New("archive", "Archive", archive).
 				Confirm("Archive this post? Readers can't see it any more.").

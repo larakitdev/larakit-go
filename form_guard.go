@@ -45,7 +45,7 @@ func (s *Resource[T]) formFields(ctx context.Context) []Field {
 		if !f.Choosing.New.allowed(ctx) {
 			f.Choosing.New = nil
 		}
-		list = append(list, f)
+		list = append(list, f.inLanguage(ctx))
 	}
 	return list
 }

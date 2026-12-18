@@ -31,10 +31,13 @@ func Posts() *larakit.Resource[models.Post] {
 			p.Title, p.Slug, p.Body = in.Title, in.Slug, in.Body
 			p.Status, p.UserID = in.Status, in.UserID
 		},
-			larakit.TextInput("title", "Title").Required(),
-			larakit.TextInput("slug", "Slug"),
-			larakit.Textarea("body", "Body"),
-			larakit.Select("status", "Status", "draft", "published").Required(),
+			larakit.TextInput("title").Required(),
+			larakit.TextInput("slug"),
+			larakit.Textarea("body"),
+			larakit.Select("status").Choices(
+				larakit.Choice{Value: "draft", Label: "Draft"},
+				larakit.Choice{Value: "published", Label: "Published"},
+			).Required(),
 			larakit.SelectFrom[models.User]("user_id", "Author", "name", nil).Required(),
 		).
 		Deletable()

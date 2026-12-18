@@ -225,7 +225,7 @@ func (p *Panel) defineTopbarActions(ctx context.Context) []action.Info {
 	var out []action.Info
 	for _, a := range p.TopbarActions {
 		if p.gate.allows(ctx, "topbar.action."+a.Name()) && a.Allowed(ctx, &None{}) {
-			out = append(out, a.Info)
+			out = append(out, said(ctx, a.Info))
 		}
 	}
 	return out
@@ -236,6 +236,10 @@ func (p *Panel) defineHooks(ctx context.Context) map[string][]HookItem {
 	for _, h := range p.Hooks {
 		for _, item := range h.Items {
 			if item.visible(ctx, p.gate) {
+				if item.Action != nil {
+					info := said(ctx, *item.Action)
+					item.Action = &info
+				}
 				out[h.Name] = append(out[h.Name], item)
 			}
 		}

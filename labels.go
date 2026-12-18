@@ -1,6 +1,7 @@
 package larakit
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"strings"
@@ -16,19 +17,21 @@ import (
 func validated[In any](r *web.Request, fields []Field) (In, error) {
 	cleanRichInput(r, fields)
 	in, err := r.Validate[In]()
-	return in, labelNested(err, fields)
+	return in, labelNested(r, err, fields)
 }
 
-// labelNested puts the label of a field inside a list in its messages, where the validator wrote
-// the field's path: "The items.1.sku field is required." becomes "The SKU field is required.".
+// labelNested puts the label of a field inside a list, in the visitor's language, in its messages,
+// where the validator wrote the field's path: "The items.1.sku field is required." becomes "The SKU
+// field is required.".
 // The validator names such a field by its path unless the input's rules give it a label, and
 // then its messages hold no path, so they stay as they are. Fields at the top keep their
 // messages too: the validator already words their names ("last name").
-func labelNested(err error, fields []Field) error {
+func labelNested(ctx context.Context, err error, fields []Field) error {
 	var invalid *web.InputError
 	if !errors.As(err, &invalid) {
 		return err
 	}
+	fields = fieldsIn(ctx, fields)
 	changed := false
 	list := make(validation.Errors, len(invalid.Fields))
 	for i, e := range invalid.Fields {
@@ -73,7 +76,7 @@ func nestedLabel(fields []Field, path string) string {
 		if i < 0 {
 			return ""
 		}
-		label, fields = fields[i].Label, fields[i].Look.Fields
+		label, fields = fields[i].Text, fields[i].Look.Fields
 	}
 	if !inList {
 		return ""

@@ -92,7 +92,7 @@ type FieldLook struct {
 // Field is one form field. Its key is a column of the model and a JSON name of the input.
 type Field struct {
 	Key      string      `json:"key"`
-	Label    string      `json:"label"`
+	Text     string      `json:"label"`
 	Type     string      `json:"type"`
 	Options  []Choice    `json:"options,omitempty"`
 	Choosing Choosing    `json:"select,omitzero"`
@@ -116,76 +116,160 @@ type Field struct {
 	path       path
 	forRoles   bool // a RolesField, whose value is kept with the roles, not in the model
 	fileErr    error
+	problem    string // a mistake found while the field was made, reported by the panel check
+	made       bool   // the label was made from the key, so the visitor's language may have its own (see [labelIn])
 }
 
 func (Field) item() {}
 
-func TextInput(key, label string) Field { return Field{Key: key, Label: label, Type: "text"} }
-func Textarea(key, label string) Field  { return Field{Key: key, Label: label, Type: "textarea"} }
+// Label replaces the label made from the field's key. It is shown as it is written, in every language.
+func (f Field) Label(text string) Field { f.Text, f.made = text, false; return f }
+
+// inLanguage is the field with its made label in the visitor's language, and those of the fields inside it.
+func (f Field) inLanguage(ctx context.Context) Field {
+	if f.made {
+		f.Text = labelIn(ctx, f.Key, f.Text)
+	}
+	if len(f.Look.Fields) > 0 {
+		f.Look.Fields = fieldsIn(ctx, f.Look.Fields)
+	}
+	if f.Choosing.New != nil {
+		f.Choosing.New = f.Choosing.New.copy()
+		f.Choosing.New.Fields = fieldsIn(ctx, f.Choosing.New.Fields)
+	}
+	return f
+}
+
+// fieldsIn are the fields with their made labels in the visitor's language.
+func fieldsIn(ctx context.Context, fields []Field) []Field {
+	out := make([]Field, len(fields))
+	for i, f := range fields {
+		out[i] = f.inLanguage(ctx)
+	}
+	return out
+}
+
+// field makes a field with the label its constructor was given, if any.
+func field(kind, key string, label []string) Field {
+	f := Field{Key: key, Type: kind}
+	f.Text, f.made, f.problem = labelFrom("a field", key, label)
+	return f
+}
+
+// labelFrom is the label a constructor was given, or one made from the key without any. More than one is
+// a problem of what noun names.
+func labelFrom(noun, key string, label []string) (text string, made bool, problem string) {
+	switch len(label) {
+	case 0:
+		return labelOf(key), true, ""
+	case 1:
+		return label[0], false, ""
+	}
+	return label[0], false, noun + " has one label"
+}
+
+// labelUnlessEmpty is the label of a constructor that always takes one, or none when it is empty.
+func labelUnlessEmpty(label string) []string {
+	if label == "" {
+		return nil
+	}
+	return []string{label}
+}
+
+// TextInput edits a line of text. Its label is made from the key, as for every field: published_at is
+// "Published at", or the panel's text labels.published_at in the visitor's language when there is one.
+// [Field.Label] replaces it.
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func TextInput(key string, label ...string) Field { return field("text", key, label) }
+
+// Textarea edits several lines of text.
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func Textarea(key string, label ...string) Field { return field("textarea", key, label) }
 
 // RichEditor edits formatted prose (headings, lists, links, quotes, code) and sends sanitized HTML.
-func RichEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "rich"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func RichEditor(key string, label ...string) Field { return field("rich", key, label) }
 
 // Checkbox edits a true or false value.
-func Checkbox(key, label string) Field { return Field{Key: key, Label: label, Type: "checkbox"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func Checkbox(key string, label ...string) Field { return field("checkbox", key, label) }
 
 // Toggle edits a true or false value with a switch.
-func Toggle(key, label string) Field { return Field{Key: key, Label: label, Type: "toggle"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func Toggle(key string, label ...string) Field { return field("toggle", key, label) }
 
 // Radio lets users choose one of a few options that are all in sight.
-func Radio(key, label string, options ...string) Field { return offer("radio", key, label, options) }
+// [Field.Choices] gives it the options. The texts after the key, a label and options as for [Select], are
+// deprecated from 0.6.0 and go in 0.7.0.
+func Radio(key string, label ...string) Field { return offer("radio", key, label) }
 
 // ToggleButtons lets users choose one of a few options that look like buttons.
-func ToggleButtons(key, label string, options ...string) Field {
-	return offer("buttons", key, label, options)
+// [Field.Choices] gives it the options. The texts after the key, a label and options as for [Select], are
+// deprecated from 0.6.0 and go in 0.7.0.
+func ToggleButtons(key string, label ...string) Field {
+	return offer("buttons", key, label)
 }
 
 // CheckboxList lets users choose several options. The value is a list. For the records of a
 // relationship, use [SelectMany] with [Field.AsCheckboxes].
-func CheckboxList(key, label string, options ...string) Field {
-	return offer("checkboxes", key, label, options).Multiple()
+// [Field.Choices] gives it the options. The texts after the key, a label and options as for [Select], are
+// deprecated from 0.6.0 and go in 0.7.0.
+func CheckboxList(key string, label ...string) Field {
+	return offer("checkboxes", key, label).Multiple()
 }
 
 // DatePicker edits a day, sent as 2026-01-31. The column is a time.Time, a date.Date or text.
-func DatePicker(key, label string) Field { return Field{Key: key, Label: label, Type: "date"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func DatePicker(key string, label ...string) Field { return field("date", key, label) }
 
 // DateTimePicker edits a moment, sent as 2026-01-31T12:00:00Z and shown in the visitor's time zone.
-func DateTimePicker(key, label string) Field { return Field{Key: key, Label: label, Type: "datetime"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func DateTimePicker(key string, label ...string) Field { return field("datetime", key, label) }
 
 // TimePicker edits a time of day, sent as 12:00 or 12:00:30.
-func TimePicker(key, label string) Field { return Field{Key: key, Label: label, Type: "time"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func TimePicker(key string, label ...string) Field { return field("time", key, label) }
 
 // HiddenField sends a value that nobody sees. A visitor can still change it, so the form's Rules must check it.
-func HiddenField(key string) Field { return Field{Key: key, Label: key, Type: "hidden"} }
+func HiddenField(key string) Field { return Field{Key: key, Text: key, Type: "hidden"} }
 
 // TagsInput edits a list of short text tags.
-func TagsInput(key, label string) Field { return Field{Key: key, Label: label, Type: "tags"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func TagsInput(key string, label ...string) Field { return field("tags", key, label) }
 
 // KeyValue edits a map of string keys to string values.
-func KeyValue(key, label string) Field { return Field{Key: key, Label: label, Type: "keyvalue"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func KeyValue(key string, label ...string) Field { return field("keyvalue", key, label) }
 
-// Repeater edits a list of structured items, each with the given subfields.
+// Repeater edits a list of structured items, each with the given subfields. An empty label is made from the key.
 func Repeater(key, label string, fields ...Field) Field {
-	return Field{Key: key, Label: label, Type: "repeater", Look: FieldLook{Fields: fields}}
+	f := field("repeater", key, labelUnlessEmpty(label))
+	f.Look.Fields = fields
+	return f
 }
 
 // Slider chooses a number or numeric range along a track.
-func Slider(key, label string) Field { return Field{Key: key, Label: label, Type: "slider"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func Slider(key string, label ...string) Field { return field("slider", key, label) }
 
 // CodeEditor edits source code with syntax highlighting.
-func CodeEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "code"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func CodeEditor(key string, label ...string) Field { return field("code", key, label) }
 
 // MarkdownEditor edits Markdown text with formatting and height controls.
-func MarkdownEditor(key, label string) Field { return Field{Key: key, Label: label, Type: "markdown"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func MarkdownEditor(key string, label ...string) Field { return field("markdown", key, label) }
 
 // OneTimeCode edits a verification code split into character boxes.
-func OneTimeCode(key, label string) Field { return Field{Key: key, Label: label, Type: "otp"} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func OneTimeCode(key string, label ...string) Field { return field("otp", key, label) }
 
 // CustomField edits a value with a plugin's component. kind is "plugin/name".
-func CustomField(kind, key, label string) Field { return Field{Key: key, Label: label, Type: kind} }
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func CustomField(kind, key string, label ...string) Field { return field(kind, key, label) }
 
-func offer(kind, key, label string, options []string) Field {
-	f := Select(key, label, options...)
+func offer(kind, key string, label []string) Field {
+	f := Select(key, label...)
 	f.Type = kind
 	return f
 }
@@ -507,6 +591,9 @@ func (f Field) checkLook() error {
 	}
 	l := f.Look
 	fail := func(text string) error { return fmt.Errorf("larakit: field %s: %s", f.Key, text) }
+	if f.problem != "" {
+		return fail(f.problem)
+	}
 	if f.Type != "text" && (l.Input != "" || l.Mask != "" || l.Copyable) {
 		return fail("only a text input can have a type, a mask or a copy button")
 	}

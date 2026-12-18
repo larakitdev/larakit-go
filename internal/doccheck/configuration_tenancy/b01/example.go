@@ -57,8 +57,8 @@ func Customers() *larakit.Resource[models.Customer] {
 		Form(func(in models.CustomerInput, c *models.Customer) {
 			c.Name, c.Email, c.Country = in.Name, in.Email, in.Country
 		},
-			larakit.TextInput("name", "Name").Required(),
-			larakit.TextInput("email", "Email").Email().Required(),
-			larakit.TextInput("country", "Country"),
+			larakit.TextInput("name").Required(),
+			larakit.TextInput("email").Email().Required(),
+			larakit.TextInput("country"),
 		)
 }

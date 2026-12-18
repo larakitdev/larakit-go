@@ -23,7 +23,7 @@ func TestNestedFieldsAreNamedByTheirLabel(t *testing.T) {
 		{Field: "items.0.other", Messages: []string{"The items.0.other field is required."}},
 	}}
 	var out *web.InputError
-	if !errors.As(labelNested(in, fields), &out) {
+	if !errors.As(labelNested(t.Context(), in, fields), &out) {
 		t.Fatal("not invalid input any more")
 	}
 	want := map[string]string{
@@ -45,7 +45,7 @@ func TestNestedFieldsAreNamedByTheirLabel(t *testing.T) {
 		t.Error("the error it was given changed")
 	}
 	other := errors.New("down")
-	if labelNested(other, fields) != other {
+	if labelNested(t.Context(), other, fields) != other {
 		t.Error("another error changed")
 	}
 }

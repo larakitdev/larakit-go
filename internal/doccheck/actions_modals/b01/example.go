@@ -32,7 +32,7 @@ func Products() *larakit.Resource[models.Product] {
 		).
 		Actions(
 			larakit.Ask("photo", "New photo", newPhoto,
-				larakit.FileUpload("file", "Photo").Image().MaxSize(2048).Directory("products/photos"),
+				larakit.FileUpload("file").Label("Photo").Image().MaxSize(2048).Directory("products/photos"),
 			).Icon("image"),
 		)
 }

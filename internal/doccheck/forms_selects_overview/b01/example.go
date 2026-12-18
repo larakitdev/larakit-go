@@ -21,16 +21,16 @@ func Posts() *larakit.Resource[models.Post] {
 			larakit.Text("category.name", "Category"),
 		).
 		Form(fillPost,
-			larakit.TextInput("title", "Title").Required(),
-			larakit.Select("status", "Status").Choices(
+			larakit.TextInput("title").Required(),
+			larakit.Select("status").Choices(
 				larakit.Choice{Value: "draft", Label: "Draft", Description: "Only editors can see it", Icon: "edit"},
 				larakit.Choice{Value: "published", Label: "Published", Description: "Everyone can read it", Icon: "check"},
 			).Default("draft").Required(),
 			larakit.SelectFrom[models.User]("user_id", "Author", "name", nil).Required(),
 			larakit.SelectFrom[models.Category]("category_id", "Category", "name", notArchived).
 				Clearable().Placeholder("No category"),
-			larakit.SelectMany[models.Tag]("tags", "Tags", "name", nil).
-				Creating(addTag, larakit.TextInput("name", "Name").Required()),
+			larakit.SelectMany[models.Tag]("tags", "", "name", nil).
+				Creating(addTag, larakit.TextInput("name").Required()),
 		).
 		Deletable()
 }

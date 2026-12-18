@@ -56,19 +56,29 @@ type choices struct {
 	find   func(ctx context.Context, values []string) ([]Choice, error)
 }
 
-// Select lets users choose one of a few texts. For labels, groups and more, use [Field.Choices].
-func Select(key, label string, options ...string) Field {
-	f := Field{Key: key, Label: label, Type: "select"}
-	for _, o := range options {
+// Select lets users choose one of the options that [Field.Choices] gives it:
+//
+//	larakit.Select("status").Choices(
+//		larakit.Choice{Value: "draft", Label: "Draft"},
+//		larakit.Choice{Value: "published", Label: "Published"})
+//
+// The texts after the key are deprecated from 0.6.0 and go in 0.7.0. The first is the label and the rest are
+// options, so Select("status", "draft", "published") takes "draft" as the label.
+func Select(key string, label ...string) Field {
+	split := min(1, len(label))
+	f := field("select", key, label[:split])
+	for _, o := range label[split:] {
 		f.Options = append(f.Options, Choice{Value: o, Label: o})
 	}
 	return f
 }
 
 // SelectSearch asks the server while the user types. search finds choices for a text, which is
-// empty at first, and find the choices with these values. Both decide what this user may see.
+// empty at first, and find the choices with these values. Both decide what this user may see. An empty label is
+// made from the key.
 func SelectSearch(key, label string, search func(ctx context.Context, text string) ([]Choice, error), find func(ctx context.Context, values []string) ([]Choice, error)) Field {
-	f := Field{Key: key, Label: label, Type: "select", Choosing: Choosing{Searchable: true, Remote: true}}
+	f := field("select", key, labelUnlessEmpty(label))
+	f.Choosing = Choosing{Searchable: true, Remote: true}
 	f.from = &choices{search: search, find: find, check: func() error {
 		if search == nil || find == nil {
 			return fmt.Errorf("larakit: field %s needs a function to search and one to find", key)
@@ -79,7 +89,7 @@ func SelectSearch(key, label string, search func(ctx context.Context, text strin
 }
 
 // SelectFrom chooses a record of another model, such as the author of a post, and searches its
-// column as the user types. query limits the records, nil is all of them.
+// column as the user types. query limits the records, nil is all of them. An empty label is made from the key.
 // The form's Rules must still check the value.
 func SelectFrom[T any](key, label, column string, query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) Field {
 	var read path
@@ -128,8 +138,8 @@ func SelectFrom[T any](key, label, column string, query func(ctx context.Context
 }
 
 // SelectMany chooses records of a belongs_to_many relationship, such as the tags of a post. key is
-// the relationship's name. fill sets the relationship's models, with [Related], and Larakit links
-// exactly these:
+// the relationship's name, and an empty label is made from it. fill sets the relationship's models, with
+// [Related], and Larakit links exactly these:
 //
 //	func fill(in PostInput, p *Post) { p.Tags = larakit.Related[Tag](in.Tags) }
 //

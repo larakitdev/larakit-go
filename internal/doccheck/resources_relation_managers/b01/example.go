@@ -25,9 +25,9 @@ func Customers() *larakit.Resource[models.Customer] {
 		Form(func(in models.CustomerInput, c *models.Customer) {
 			c.Name, c.Email, c.Country = in.Name, in.Email, in.Country
 		},
-			larakit.TextInput("name", "Name").Required(),
-			larakit.TextInput("email", "Email").Email().Required(),
-			larakit.TextInput("country", "Country"),
+			larakit.TextInput("name").Required(),
+			larakit.TextInput("email").Email().Required(),
+			larakit.TextInput("country"),
 		).
 		Relations(
 			larakit.HasMany[models.Customer, models.Order]("orders", "Orders", "customer_id", customerOrders()).
@@ -67,9 +67,14 @@ func customerOrders() *larakit.Resource[models.Order] {
 				o.PlacedAt = time.Now()
 			}
 		},
-			larakit.TextInput("number", "Number").Required(),
-			larakit.Select("status", "Status", "new", "paid", "shipped", "cancelled").Required(),
-			larakit.TextInput("total", "Total in cents").Integer(),
+			larakit.TextInput("number").Required(),
+			larakit.Select("status").Choices(
+				larakit.Choice{Value: "new", Label: "New"},
+				larakit.Choice{Value: "paid", Label: "Paid"},
+				larakit.Choice{Value: "shipped", Label: "Shipped"},
+				larakit.Choice{Value: "cancelled", Label: "Cancelled"},
+			).Required(),
+			larakit.TextInput("total").Label("Total in cents").Integer(),
 		).
 		Deletable()
 }

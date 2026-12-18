@@ -29,9 +29,9 @@ func Customers() *larakit.Resource[models.Customer] {
 			larakit.Text("country", "Country"),
 		).
 		Form(fillCustomer,
-			larakit.TextInput("name", "Name").Required(),
-			larakit.TextInput("email", "Email").Email().Required(),
-			larakit.SelectSearch("country", "Country", searchCountries, findCountries).Clearable(),
+			larakit.TextInput("name").Required(),
+			larakit.TextInput("email").Email().Required(),
+			larakit.SelectSearch("country", "", searchCountries, findCountries).Clearable(),
 		)
 }
 

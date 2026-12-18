@@ -21,12 +21,15 @@ const rolesFieldType = "field larakit:roles"
 // change their own roles.
 //
 // The form's In needs no field for it, and fill leaves it alone.
-func RolesField(label string) Field {
+// The label argument is deprecated from 0.6.0 and goes in 0.7.0: use [Field.Label].
+func RolesField(label ...string) Field {
 	allow := func(ctx context.Context) bool {
 		p := panelOf(ctx)
 		return p != nil && p.rolesScreen != nil && p.rolesScreen.canUpdate(ctx)
 	}
-	return Field{Key: "roles", Label: label, Type: "checkboxes", Choosing: Choosing{Multiple: true}, forRoles: true, see: allow, change: allow}
+	f := field("checkboxes", "roles", label).Multiple()
+	f.forRoles, f.see, f.change = true, allow, allow
+	return f
 }
 
 // mine says whether the visitor has a permission through their roles.
