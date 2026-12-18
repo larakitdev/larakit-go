@@ -13,7 +13,7 @@ import (
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Columns(
-			larakit.Text("title", "Title"),
+			larakit.TextColumn("title"),
 			larakit.Custom("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}),
 		)
 }

@@ -15,10 +15,10 @@ func Posts() *larakit.Resource[models.Post] {
 		Icon("file").
 		Group("Blog").
 		Columns(
-			larakit.Text("title", "Title").Sortable().Searchable(),
-			larakit.Text("user.name", "Author").Sortable(),
-			larakit.Badge("status", "Status").Colors(map[string]string{"draft": "warning", "published": "success"}),
-			larakit.Text("published_at", "Published").Date().Sortable(),
+			larakit.TextColumn("title").Sortable().Searchable(),
+			larakit.TextColumn("user.name").Label("Author").Sortable(),
+			larakit.TextColumn("status").Badge().Colors(map[string]string{"draft": "warning", "published": "success"}),
+			larakit.TextColumn("published_at").Label("Published").Date().Sortable(),
 		).
 		DefaultSort("-published_at").
 		Filters(

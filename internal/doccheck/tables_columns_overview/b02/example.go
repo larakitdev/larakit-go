@@ -20,6 +20,6 @@ func Posts() *larakit.Resource[models.Post] {
 			larakit.IconColumn("featured").Center(),
 			larakit.TextColumn("published_at").Label("Published").Since().Sortable(),
 			larakit.TextColumn("user.name").Label("Author"),
-			larakit.Text("views", "Views").Number(0),
+			larakit.TextColumn("views").Number(0),
 		)
 }

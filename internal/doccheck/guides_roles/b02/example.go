@@ -15,8 +15,8 @@ import (
 func Users() *larakit.Resource[models.User] {
 	return larakit.For[models.User]("users", "Users").Icon("user").
 		Columns(
-			larakit.Text("name", "Name").Searchable(),
-			larakit.Text("email", "Email"),
+			larakit.TextColumn("name").Searchable(),
+			larakit.TextColumn("email"),
 		).
 		// People are added with npx larakit make user, not here.
 		AllowCreate(func(context.Context) bool { return false }).

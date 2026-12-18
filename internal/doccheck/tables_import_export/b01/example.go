@@ -16,8 +16,8 @@ import (
 func Categories() *larakit.Resource[models.Category] {
 	return larakit.For[models.Category]("categories", "Categories").
 		Columns(
-			larakit.Text("name", "Name").Sortable().Searchable(),
-			larakit.Text("slug", "Slug"),
+			larakit.TextColumn("name").Sortable().Searchable(),
+			larakit.TextColumn("slug"),
 		).
 		Exportable().
 		Importable([]larakit.ImportColumn{

@@ -16,11 +16,11 @@ func Products() *larakit.Resource[models.Product] {
 	return larakit.For[models.Product]("products", "Products").
 		Icon("tag").
 		Columns(
-			larakit.Text("name", "Name").Sortable().Searchable().EditableText(),
-			larakit.Text("sku", "SKU").Copyable(),
-			larakit.Text("price", "Price").Money("EUR").Cents().End(),
-			larakit.Text("stock", "Stock").End().EditableNumber(),
-			larakit.Bool("active", "Active").EditableToggle(),
+			larakit.TextColumn("name").Sortable().Searchable().EditableText(),
+			larakit.TextColumn("sku").Label("SKU").Copyable(),
+			larakit.TextColumn("price").Money("EUR").Cents().End(),
+			larakit.TextColumn("stock").End().EditableNumber(),
+			larakit.IconColumn("active").EditableToggle(),
 		).
 		// Only products that are in stock can be switched on.
 		AllowEditCell("active", func(_ context.Context, p *models.Product) bool { return p.Stock > 0 })

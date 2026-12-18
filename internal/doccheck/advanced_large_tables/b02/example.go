@@ -17,11 +17,11 @@ import (
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").Icon("file").
 		Columns(
-			larakit.Text("title", "Title").Sortable().Searchable(),
-			larakit.Badge("status", "Status"),
+			larakit.TextColumn("title").Sortable().Searchable(),
+			larakit.TextColumn("status").Badge(),
 			// Shown, but not sortable or searchable: see Related columns.
-			larakit.Text("user.name", "Author"),
-			larakit.Text("created_at", "Created").DateTime().Sortable(),
+			larakit.TextColumn("user.name").Label("Author"),
+			larakit.TextColumn("created_at").Label("Created").DateTime().Sortable(),
 		).
 		Filters(
 			larakit.SelectFilter[models.Post]("status", "Status",

@@ -27,8 +27,8 @@ func (in *NewPhoto) Rules() validation.Rules {
 func Products() *larakit.Resource[models.Product] {
 	return larakit.For[models.Product]("products", "Products").Icon("package").
 		Columns(
-			larakit.Text("name", "Name"),
-			larakit.Text("sku", "SKU"),
+			larakit.TextColumn("name"),
+			larakit.TextColumn("sku").Label("SKU"),
 		).
 		Actions(
 			larakit.Ask("photo", "New photo", newPhoto,

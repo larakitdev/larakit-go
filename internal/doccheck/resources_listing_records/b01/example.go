@@ -23,5 +23,5 @@ func MyPosts() *larakit.Resource[models.Post] {
 			}
 			return q.WhereEq("user_id", id)
 		}).
-		Columns(larakit.Text("title", "Title").Searchable())
+		Columns(larakit.TextColumn("title").Searchable())
 }

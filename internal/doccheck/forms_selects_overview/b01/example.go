@@ -16,9 +16,9 @@ import (
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").Icon("file").
 		Columns(
-			larakit.Text("title", "Title"),
-			larakit.Text("user.name", "Author"),
-			larakit.Text("category.name", "Category"),
+			larakit.TextColumn("title"),
+			larakit.TextColumn("user.name").Label("Author"),
+			larakit.TextColumn("category.name").Label("Category"),
 		).
 		Form(fillPost,
 			larakit.TextInput("title").Required(),

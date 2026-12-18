@@ -17,11 +17,11 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Columns(
-			larakit.Text("title", "Title").Searchable(),
-			larakit.Text("user.name", "Author"),
-			larakit.Badge("status", "Status").Colors(map[string]string{"draft": "warning", "published": "success"}),
-			larakit.Text("views", "Views").Number(0).End(),
-			larakit.Text("published_at", "Published").Date(),
+			larakit.TextColumn("title").Searchable(),
+			larakit.TextColumn("user.name").Label("Author"),
+			larakit.TextColumn("status").Badge().Colors(map[string]string{"draft": "warning", "published": "success"}),
+			larakit.TextColumn("views").Number(0).End(),
+			larakit.TextColumn("published_at").Label("Published").Date(),
 		).
 		Filters(
 			larakit.SelectFilter[models.Post]("status", "Status",

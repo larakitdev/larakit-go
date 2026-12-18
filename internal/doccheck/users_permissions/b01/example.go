@@ -38,7 +38,7 @@ func isDraft(_ context.Context, p *models.Post) bool { return p.Status == "draft
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
-		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status")).
+		Columns(larakit.TextColumn("title"), larakit.TextColumn("status")).
 		Form(fillPost,
 			larakit.TextInput("title").Required(),
 			larakit.Select("status").Choices(

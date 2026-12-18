@@ -12,7 +12,7 @@ import (
 // Categories is the screen of categories. Their form needs no fill: CategoryInput's Name and Slug go to the
 // category's Name and Slug.
 func Categories() *larakit.Resource[models.Category] {
-	categories := larakit.For[models.Category]("categories", "Categories").Columns(larakit.Text("name", "Name"))
+	categories := larakit.For[models.Category]("categories", "Categories").Columns(larakit.TextColumn("name"))
 	return categories.Form[models.CategoryInput](nil,
 		larakit.TextInput("name").Required(),
 		larakit.TextInput("slug").Required(),

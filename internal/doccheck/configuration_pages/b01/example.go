@@ -30,7 +30,7 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Group("Blog").
-		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status"))
+		Columns(larakit.TextColumn("title"), larakit.TextColumn("status"))
 }
 
 // Report is what the "Send report" button asks for.

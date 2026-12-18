@@ -32,14 +32,14 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Group("Blog").
-		Columns(larakit.Text("title", "Title"))
+		Columns(larakit.TextColumn("title"))
 }
 
 func Categories() *larakit.Resource[models.Category] {
 	return larakit.For[models.Category]("categories", "Categories").
 		Icon("folder").
 		Group("Blog").
-		Columns(larakit.Text("name", "Name"))
+		Columns(larakit.TextColumn("name"))
 }
 
 func Comments() *larakit.Resource[models.Comment] {
@@ -49,12 +49,12 @@ func Comments() *larakit.Resource[models.Comment] {
 		NavigationBadge(func(ctx context.Context) (int, error) {
 			return model.Query[models.Comment]().WhereEq("approved", false).Count(ctx)
 		}).
-		Columns(larakit.Text("body", "Comment"))
+		Columns(larakit.TextColumn("body").Label("Comment"))
 }
 
 func Users() *larakit.Resource[models.User] {
 	return larakit.For[models.User]("users", "Users").
 		Icon("users").
 		Group("Team").
-		Columns(larakit.Text("name", "Name"), larakit.Text("email", "Email"))
+		Columns(larakit.TextColumn("name"), larakit.TextColumn("email"))
 }

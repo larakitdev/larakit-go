@@ -20,8 +20,8 @@ func Posts() *larakit.Resource[models.Post] {
 			return q.With("comments")
 		}).
 		Columns(
-			larakit.Text("title", "Title").Searchable(),
-			larakit.Badge("status", "Status"),
+			larakit.TextColumn("title").Searchable(),
+			larakit.TextColumn("status").Badge(),
 		).
 		Infolist(
 			larakit.Section("Post",

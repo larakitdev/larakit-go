@@ -17,12 +17,12 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Columns(
-			larakit.Text("title", "Title").Sortable().Searchable(),
-			larakit.Text("user.name", "Author").Sortable().Searchable(),
-			larakit.Badge("status", "Status").Colors(map[string]string{"draft": "warning", "published": "success"}),
-			larakit.Text("views", "Views").Number(0).End().Sortable(),
-			larakit.Text("published_at", "Published").Date().Sortable(),
-			larakit.Text("created_at", "Created").DateTime().Hidden(),
+			larakit.TextColumn("title").Sortable().Searchable(),
+			larakit.TextColumn("user.name").Label("Author").Sortable().Searchable(),
+			larakit.TextColumn("status").Badge().Colors(map[string]string{"draft": "warning", "published": "success"}),
+			larakit.TextColumn("views").Number(0).End().Sortable(),
+			larakit.TextColumn("published_at").Label("Published").Date().Sortable(),
+			larakit.TextColumn("created_at").Label("Created").DateTime().Hidden(),
 		).
 		DefaultSort("-published_at").
 		PerPage(25, 50, 100).

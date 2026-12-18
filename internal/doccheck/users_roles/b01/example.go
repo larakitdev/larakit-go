@@ -26,5 +26,5 @@ func Panel() *larakit.Panel {
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
-		Columns(larakit.Text("title", "Title"))
+		Columns(larakit.TextColumn("title"))
 }

@@ -17,9 +17,9 @@ func LatestPosts() *larakit.Widget {
 	return larakit.List("latest-posts", "Latest posts", 5, func(_ context.Context, q *model.Builder[models.Post]) *model.Builder[models.Post] {
 		return q.OrderByDesc("created_at")
 	},
-		larakit.Text("title", "Title"),
-		larakit.Text("user.name", "Author"),
-		larakit.Badge("status", "Status").Colors(map[string]string{"draft": "warning", "published": "success"}),
-		larakit.Text("created_at", "Written").Since(),
+		larakit.TextColumn("title"),
+		larakit.TextColumn("user.name").Label("Author"),
+		larakit.TextColumn("status").Badge().Colors(map[string]string{"draft": "warning", "published": "success"}),
+		larakit.TextColumn("created_at").Label("Written").Since(),
 	).Screen("posts").Link("View all", "posts")
 }

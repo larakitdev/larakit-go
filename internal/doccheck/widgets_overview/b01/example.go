@@ -39,7 +39,7 @@ func Panel() *larakit.Panel {
 			}),
 			larakit.List("latest", "Latest posts", 5, func(_ context.Context, q *model.Builder[models.Post]) *model.Builder[models.Post] {
 				return q.OrderByDesc("created_at")
-			}, larakit.Text("title", "Title"), larakit.Text("user.name", "Author")).Link("View all", "posts"),
+			}, larakit.TextColumn("title"), larakit.TextColumn("user.name").Label("Author")).Link("View all", "posts"),
 		},
 	}
 }

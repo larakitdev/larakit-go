@@ -25,8 +25,8 @@ var countries = []larakit.Choice{
 func Customers() *larakit.Resource[models.Customer] {
 	return larakit.For[models.Customer]("customers", "Customers").Icon("users").
 		Columns(
-			larakit.Text("name", "Name"),
-			larakit.Text("country", "Country"),
+			larakit.TextColumn("name"),
+			larakit.TextColumn("country"),
 		).
 		Form(fillCustomer,
 			larakit.TextInput("name").Required(),

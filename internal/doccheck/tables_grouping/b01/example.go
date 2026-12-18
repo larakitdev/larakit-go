@@ -14,9 +14,9 @@ func Categories() *larakit.Resource[models.Category] {
 	return larakit.For[models.Category]("categories", "Categories").
 		Icon("folder").
 		Columns(
-			larakit.Text("name", "Name").Searchable(),
-			larakit.Text("slug", "Slug"),
-			larakit.Text("sort", "Order").Sortable(),
+			larakit.TextColumn("name").Searchable(),
+			larakit.TextColumn("slug"),
+			larakit.TextColumn("sort").Label("Order").Sortable(),
 		).
 		DefaultSort("sort").
 		PerPage(500).

@@ -14,17 +14,17 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Columns(
-			larakit.Image("cover", "Cover").Size(48),
-			larakit.Text("title", "Title").Sortable().Searchable().Limit(40).Description("slug"),
-			larakit.Text("user.name", "Author").Sortable().Icon("user"),
-			larakit.Text("category.name", "Category").Placeholder("None"),
-			larakit.Badge("status", "Status").
+			larakit.ImageColumn("cover").Size(48),
+			larakit.TextColumn("title").Sortable().Searchable().Limit(40).Description("slug"),
+			larakit.TextColumn("user.name").Label("Author").Sortable().Icon("user"),
+			larakit.TextColumn("category.name").Label("Category").Placeholder("None"),
+			larakit.TextColumn("status").Badge().
 				Colors(map[string]string{"draft": "warning", "published": "success"}).
 				Labels(map[string]string{"draft": "Draft", "published": "Published"}),
-			larakit.Bool("featured", "Featured").Center(),
-			larakit.Text("views", "Views").Number(0).End().Sortable().Summarize(larakit.Sum().Label("Total")),
-			larakit.Text("published_at", "Published").Date().Sortable(),
-			larakit.Text("updated_at", "Updated").Since().Hidden(),
+			larakit.IconColumn("featured").Center(),
+			larakit.TextColumn("views").Number(0).End().Sortable().Summarize(larakit.Sum().Label("Total")),
+			larakit.TextColumn("published_at").Label("Published").Date().Sortable(),
+			larakit.TextColumn("updated_at").Label("Updated").Since().Hidden(),
 		).
 		DefaultSort("-published_at")
 }

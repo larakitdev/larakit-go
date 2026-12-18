@@ -22,7 +22,7 @@ func Panel() *larakit.Panel {
 		Screens: []larakit.Screen{
 			larakit.For[models.Post]("posts", "Posts").
 				Icon("pen").
-				Columns(larakit.Text("title", "Title")),
+				Columns(larakit.TextColumn("title")),
 		},
 	}
 }

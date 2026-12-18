@@ -13,8 +13,8 @@ import (
 func Products() *larakit.Resource[models.Product] {
 	return larakit.For[models.Product]("products", "Products").Icon("package").
 		Columns(
-			larakit.Text("name", "Name"),
-			larakit.Text("sku", "SKU"),
+			larakit.TextColumn("name"),
+			larakit.TextColumn("sku").Label("SKU"),
 		).
 		Form(fillProduct,
 			larakit.TextInput("name").Required().MaxLength(100).Autofocus(),

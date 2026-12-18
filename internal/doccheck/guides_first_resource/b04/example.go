@@ -13,10 +13,10 @@ import (
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").Icon("file").
 		Columns(
-			larakit.Text("title", "Title"),
-			larakit.Text("user.name", "Author"),
-			larakit.Badge("status", "Status"),
-			larakit.Text("created_at", "Created").DateTime(),
+			larakit.TextColumn("title"),
+			larakit.TextColumn("user.name").Label("Author"),
+			larakit.TextColumn("status").Badge(),
+			larakit.TextColumn("created_at").Label("Created").DateTime(),
 		).
 		Form(func(in models.PostInput, p *models.Post) {
 			p.Title, p.Body, p.Status, p.UserID = in.Title, in.Body, in.Status, in.UserID

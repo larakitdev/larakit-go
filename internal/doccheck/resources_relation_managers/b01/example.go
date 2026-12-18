@@ -18,9 +18,9 @@ func Customers() *larakit.Resource[models.Customer] {
 	return larakit.For[models.Customer]("customers", "Customers").
 		Icon("users").
 		Columns(
-			larakit.Text("name", "Name").Sortable().Searchable(),
-			larakit.Text("email", "Email").Searchable().Copyable(),
-			larakit.Text("country", "Country"),
+			larakit.TextColumn("name").Sortable().Searchable(),
+			larakit.TextColumn("email").Searchable().Copyable(),
+			larakit.TextColumn("country"),
 		).
 		Form(func(in models.CustomerInput, c *models.Customer) {
 			c.Name, c.Email, c.Country = in.Name, in.Email, in.Country
@@ -54,11 +54,11 @@ func (f *CustomerOrderInput) Rules() validation.Rules {
 func customerOrders() *larakit.Resource[models.Order] {
 	return larakit.For[models.Order]("orders", "Orders").
 		Columns(
-			larakit.Text("number", "Number").Searchable(),
-			larakit.Badge("status", "Status").
+			larakit.TextColumn("number").Searchable(),
+			larakit.TextColumn("status").Badge().
 				Colors(map[string]string{"new": "info", "paid": "success", "cancelled": "danger"}),
-			larakit.Text("total", "Total").Money("EUR").Cents().End(),
-			larakit.Text("placed_at", "Placed").DateTime().Sortable(),
+			larakit.TextColumn("total").Money("EUR").Cents().End(),
+			larakit.TextColumn("placed_at").Label("Placed").DateTime().Sortable(),
 		).
 		DefaultSort("-placed_at").
 		Form(func(in CustomerOrderInput, o *models.Order) {

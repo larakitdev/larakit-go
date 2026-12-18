@@ -75,11 +75,11 @@ func waitingComments(ctx context.Context) ([]larakit.Notification, error) {
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
-		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status"))
+		Columns(larakit.TextColumn("title"), larakit.TextColumn("status"))
 }
 
 func Comments() *larakit.Resource[models.Comment] {
 	return larakit.For[models.Comment]("comments", "Comments").
 		Icon("message").
-		Columns(larakit.Text("body", "Comment"))
+		Columns(larakit.TextColumn("body").Label("Comment"))
 }

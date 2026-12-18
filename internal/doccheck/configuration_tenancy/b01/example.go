@@ -53,7 +53,7 @@ func Customers() *larakit.Resource[models.Customer] {
 		Query(func(ctx context.Context, q *model.Builder[models.Customer]) *model.Builder[models.Customer] {
 			return q.WhereEq("team_id", larakit.TenantID(ctx))
 		}).
-		Columns(larakit.Text("name", "Name"), larakit.Text("email", "Email")).
+		Columns(larakit.TextColumn("name"), larakit.TextColumn("email")).
 		Form(func(in models.CustomerInput, c *models.Customer) {
 			c.Name, c.Email, c.Country = in.Name, in.Email, in.Country
 		},

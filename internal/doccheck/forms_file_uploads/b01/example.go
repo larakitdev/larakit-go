@@ -13,9 +13,9 @@ import (
 func Products() *larakit.Resource[models.Product] {
 	return larakit.For[models.Product]("products", "Products").Icon("package").
 		Columns(
-			larakit.Image("photo", "Photo"),
-			larakit.Text("name", "Name"),
-			larakit.Text("sku", "SKU"),
+			larakit.ImageColumn("photo"),
+			larakit.TextColumn("name"),
+			larakit.TextColumn("sku").Label("SKU"),
 		).
 		Form(fillProduct,
 			larakit.TextInput("name").Required(),

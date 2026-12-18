@@ -31,8 +31,8 @@ func (in *Reason) Rules() validation.Rules {
 func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").Icon("file").
 		Columns(
-			larakit.Text("title", "Title"),
-			larakit.Badge("status", "Status").Colors(map[string]string{
+			larakit.TextColumn("title"),
+			larakit.TextColumn("status").Badge().Colors(map[string]string{
 				"draft": "warning", "published": "success", "archived": "gray",
 			}),
 		).

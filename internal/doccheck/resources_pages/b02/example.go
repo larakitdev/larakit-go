@@ -28,7 +28,7 @@ func Posts() *larakit.Resource[models.Post] {
 	return larakit.For[models.Post]("posts", "Posts").
 		Icon("file").
 		Viewable().
-		Columns(larakit.Text("title", "Title"), larakit.Text("status", "Status")).
+		Columns(larakit.TextColumn("title"), larakit.TextColumn("status")).
 		Infolist(larakit.TextEntry("title"), larakit.MarkdownEntry("body")).
 		Pages(
 			larakit.ListPage[models.Post]("posts/List").

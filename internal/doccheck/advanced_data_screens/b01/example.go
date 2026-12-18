@@ -31,10 +31,10 @@ func Logs() *larakit.DataScreen[LogFile] {
 		Group("System").
 		Key(func(f *LogFile) string { return f.Name }).
 		Columns(
-			larakit.Text("name", "File").Sortable().Searchable().Copyable(),
-			larakit.Text("size", "Size").Number(0).Suffix(" bytes").End().Sortable().
+			larakit.TextColumn("name").Label("File").Sortable().Searchable().Copyable(),
+			larakit.TextColumn("size").Number(0).Suffix(" bytes").End().Sortable().
 				Summarize(larakit.Sum().Label("Total").Number(0).Suffix(" bytes")),
-			larakit.Text("modified", "Changed").Since().Sortable(),
+			larakit.TextColumn("modified").Label("Changed").Since().Sortable(),
 		).
 		DefaultSort("-modified").
 		Tabs(
