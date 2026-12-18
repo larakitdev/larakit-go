@@ -8,3 +8,6 @@ var RolesMigration = rolesMigration
 
 // RolesMigrations includes both role creation and tenant scoping migrations for shared test databases.
 var RolesMigrations = []db.Migration{rolesMigration, rolesTenantMigration}
+
+// RowValues reads one key of a repeater's rows.
+var RowValues = rowValues

@@ -223,6 +223,7 @@ func (rm *RelationManager[Parent, Child]) routes(route *routing.Router, base str
 	route.Get(relBase+"/files/{field}", wrap(c.file))
 	route.Get(relBase+"/options/{field}", wrap(c.choose))
 	route.Post(relBase+"/options/{field}", wrap(c.addChoice))
+	rowOptionRoutes(route, relBase+"/options", c.fields, wrap(c.choose), wrap(c.addChoice))
 	route.Get(relBase+"/{child}", wrap(c.show))
 	route.Put(relBase+"/{child}", wrap(c.edit))
 	route.Patch(relBase+"/{child}/cell", wrap(c.editCell))

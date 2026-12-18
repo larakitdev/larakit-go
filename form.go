@@ -682,6 +682,9 @@ func (f Field) checkLook() error {
 			if sub.Type == "repeater" || sub.Type == "file" {
 				return fail("repeater cannot contain a nested repeater or file field")
 			}
+			if sub.linked != nil {
+				return fmt.Errorf("larakit: field %s: %s in a repeater's row can't choose from a relationship", f.Key, sub.Key)
+			}
 			if err := errors.Join(sub.checkLook(), sub.checkChoices()); err != nil {
 				return err
 			}

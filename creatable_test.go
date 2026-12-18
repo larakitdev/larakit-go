@@ -56,6 +56,14 @@ func TestNotCreatableResourceOnlyEdits(t *testing.T) {
 	c.GetJSON("/admin/api/posts/2").AssertOK().AssertJSONPath("values.title", "Edited")
 }
 
+// A repeater's row select asks the relation manager's own address, and a field that is no row field is not found.
+func TestRelationManagerAnswersARowSelect(t *testing.T) {
+	c := notCreatable(t)
+	base := "/admin/api/users/1/relations/posts/options/credits/"
+	c.GetJSON(base+"user_id?search=lin").AssertOK().AssertJSONPath("options.0.label", "Linus")
+	c.GetJSON(base + "nope").AssertStatus(http.StatusNotFound)
+}
+
 func TestNotCreatableHasNoCreatePermission(t *testing.T) {
 	p := app.Options().Packages[0].(*larakit.Panel)
 	for _, s := range p.Screens {

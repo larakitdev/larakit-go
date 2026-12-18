@@ -129,6 +129,13 @@ type Order struct {
 	UpdatedAt  time.Time
 
 	Customer *Customer `model:"belongs_to"`
+	Items    *db.JSON[[]OrderLine]
+}
+
+// OrderLine is one line of an order: a product and how many of it.
+type OrderLine struct {
+	ProductID int64 `json:"product_id"`
+	Quantity  int64 `json:"quantity"`
 }
 
 // Product is something for sale. Price is in cents.
@@ -230,10 +237,11 @@ func (f *CustomerInput) Rules() validation.Rules {
 
 // OrderInput is what the order form sends.
 type OrderInput struct {
-	CustomerID int64  `json:"customer_id"`
-	Number     string `json:"number"`
-	Status     string `json:"status"`
-	Total      int64  `json:"total"`
+	CustomerID int64       `json:"customer_id"`
+	Number     string      `json:"number"`
+	Status     string      `json:"status"`
+	Total      int64       `json:"total"`
+	Items      []OrderLine `json:"items"`
 }
 
 func (f *OrderInput) Rules() validation.Rules {

@@ -1,8 +1,10 @@
 package larakit
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
 
@@ -307,15 +310,14 @@ func (c *creating) check(key string) error {
 }
 
 func (s *Resource[T]) addChoice(r *web.Request) *web.Response {
-	name := r.PathValue("field")
-	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == name && f.Choosing.New != nil })
-	if i < 0 {
+	sel, gate, ok := s.pick(r, func(f Field) bool { return f.Choosing.New != nil })
+	if !ok {
 		return web.Abort(404)
 	}
-	n := s.fields[i].Choosing.New
+	n := sel.Choosing.New
 	// Adding an option writes a record, so it needs a form that this visitor may send.
 	writes := s.canCreate(r) || s.read != nil && s.gate.allows(r, s.name+".update")
-	if !writes || !n.allowed(r) || (!s.fields[i].open(r, Create) && !s.fields[i].open(r, Edit)) {
+	if !writes || !n.allowed(r) || (!gate.open(r, Create) && !gate.open(r, Edit)) {
 		return web.Abort(403)
 	}
 	c, err := n.save(r)
@@ -412,27 +414,70 @@ func (f Field) checkChoices() error {
 }
 
 func (s *Resource[T]) choose(r *web.Request) *web.Response {
-	name := r.PathValue("field")
-	i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == name && f.from != nil })
-	if i < 0 {
+	sel, gate, ok := s.pick(r, func(f Field) bool { return f.from != nil })
+	if !ok {
 		return web.Abort(404)
 	}
-	f := s.fields[i]
 	// The options are for those who fill in the form. Someone who only looks gets the labels of
 	// what a record they may see already has, and nothing else.
-	fills := s.canCreate(r) && f.open(r, Create) || s.read != nil && s.gate.allows(r, s.name+".update") && f.open(r, Edit)
-	if !fills && !s.holds(r, f) {
+	fills := s.canCreate(r) && gate.open(r, Create) || s.read != nil && s.gate.allows(r, s.name+".update") && gate.open(r, Edit)
+	if !fills && !s.holds(r, sel, gate) {
 		return web.Abort(403)
 	}
-	return answer(r, f.from)
+	return answer(r, sel.from)
+}
+
+// rowOptionRoutes registers where the select of each repeater's rows asks the server for options and adds one. The
+// repeater's key is in the path itself, because POST ".../options/{repeater}/{field}" would meet the route of an
+// action, ".../{id}/actions/{action}", and the router refuses two patterns that neither is more specific than the other.
+func rowOptionRoutes(route *routing.Router, at string, fields []Field, choose, add func(r *web.Request) *web.Response) {
+	for _, f := range fields {
+		if f.Type != "repeater" {
+			continue
+		}
+		route.Get(at+"/"+f.Key+"/{field}", withRepeater(f.Key, choose))
+		route.Post(at+"/"+f.Key+"/{field}", withRepeater(f.Key, add))
+	}
+}
+
+// withRepeater lets a handler read the repeater of its route as it reads a wildcard.
+func withRepeater(key string, h func(r *web.Request) *web.Response) func(r *web.Request) *web.Response {
+	return func(r *web.Request) *web.Response {
+		r.SetPathValue("repeater", key)
+		return h(r)
+	}
+}
+
+// pick finds the select that a request names: a field of the form, or with a "repeater" in the path a field of that
+// repeater's rows. gate is the field whose permissions decide, which is the repeater for a row's select, and sel is the
+// select itself. need says what the select must have to be the one asked for.
+func (s *Resource[T]) pick(r *web.Request, need func(Field) bool) (sel, gate Field, ok bool) {
+	repeater, name := r.PathValue("repeater"), r.PathValue("field")
+	if repeater == "" {
+		i := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == name && need(f) })
+		if i < 0 {
+			return Field{}, Field{}, false
+		}
+		return s.fields[i], s.fields[i], true
+	}
+	g := slices.IndexFunc(s.fields, func(f Field) bool { return f.Key == repeater && f.Type == "repeater" })
+	if g < 0 {
+		return Field{}, Field{}, false
+	}
+	rows := s.fields[g].Look.Fields
+	i := slices.IndexFunc(rows, func(f Field) bool { return f.Key == name && need(f) })
+	if i < 0 {
+		return Field{}, Field{}, false
+	}
+	return rows[i], s.fields[g], true
 }
 
 // holds says whether every value asked for is one that the record of "record" has in this field,
 // and the visitor may see that record and the field.
-func (s *Resource[T]) holds(r *web.Request, f Field) bool {
+func (s *Resource[T]) holds(r *web.Request, sel, gate Field) bool {
 	q := r.URL.Query()
 	asked, id := q["value"], q.Get("record")
-	if len(asked) == 0 || id == "" || !f.seen(r, Edit) {
+	if len(asked) == 0 || id == "" || !gate.seen(r, Edit) {
 		return false
 	}
 	r.SetPathValue("id", id)
@@ -440,13 +485,38 @@ func (s *Resource[T]) holds(r *web.Request, f Field) bool {
 	if err != nil || s.loadLinks(r, &m) != nil {
 		return false
 	}
-	has := texts(f.value(&m))
+	var has []string
+	if r.PathValue("repeater") != "" {
+		has = rowValues(gate.value(&m), sel.Key)
+	} else {
+		has = texts(sel.value(&m))
+	}
 	for _, v := range asked {
 		if !slices.Contains(has, v) {
 			return false
 		}
 	}
 	return true
+}
+
+// rowValues reads one key of every row of a repeater's value. A row without the key or with null adds nothing,
+// and a list adds each of its items. Numbers are the text that texts gives them.
+func rowValues(v any, key string) []string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var rows []map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&rows) != nil {
+		return nil
+	}
+	var out []string
+	for _, row := range rows {
+		out = append(out, texts(row[key])...)
+	}
+	return out
 }
 
 // texts reads a value, or a list of them, as texts.

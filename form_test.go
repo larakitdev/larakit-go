@@ -146,3 +146,68 @@ func TestButtonsAreDescribed(t *testing.T) {
 		}
 	}
 }
+
+// A repeater's rows are held to what a form of an action or a page may hold, as its top-level fields are.
+func TestRowsOfActionAndPageFormsAreChecked(t *testing.T) {
+	user := func() larakit.Field { return larakit.SelectFrom[app.User]("user_id", "", "name", nil) }
+	for name, row := range map[string]larakit.Field{
+		"remote":   user(),
+		"creating": user().Creating(noOption, larakit.TextInput("name", "")),
+		"hidden":   larakit.HiddenField("x"),
+	} {
+		action := larakit.HeaderAsk("x", "X", func(context.Context, logoInput) (string, error) { return "", nil },
+			larakit.Repeater("items", "", row))
+		page := larakit.NewPage("made", "Made").Form(larakit.NewPageForm(
+			func(context.Context) (linesInput, error) { return linesInput{}, nil },
+			func(context.Context, linesInput) (string, error) { return "", nil },
+			larakit.Repeater("lines", "", row),
+		))
+		for kind, want := range map[string]string{"action": "of an action's form can't be", "page": "of a page's form can't be"} {
+			p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }}
+			if kind == "action" {
+				p.TopbarAction(action)
+			} else {
+				p.Pages = []*larakit.Page{page}
+			}
+			if err := p.Check(); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s in a row of a %s form: got %v", name, kind, err)
+			}
+		}
+	}
+}
+
+type rowRecord struct {
+	ID     int64
+	Items  []map[string]any
+	Topics []app.Topic `model:"belongs_to_many"`
+}
+
+type rowInput struct {
+	Items  []map[string]any `json:"items"`
+	Topics []int64          `json:"topics"`
+}
+
+func TestRelationshipSelectInARowIsRefused(t *testing.T) {
+	p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
+		Screens: []larakit.Screen{larakit.For[rowRecord]("rows", "Rows").Form(func(rowInput, *rowRecord) {},
+			larakit.Repeater("items", "", larakit.SelectMany[app.Topic]("topics", "", "name", nil)))}}
+	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "items") || !strings.Contains(err.Error(), "topics") || !strings.Contains(err.Error(), "relationship") {
+		t.Fatalf("want a refusal of a relationship in a row, got %v", err)
+	}
+}
+
+// Who may add an option is decided per visitor in a row as at the top level.
+func TestRowCreateFollowsAllowCreating(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		c := client(t, func(o *laravel.Options) {
+			p := o.Packages[0].(*larakit.Panel)
+			p.Screens = []larakit.Screen{larakit.For[rowRecord]("rows", "Rows").Form(func(rowInput, *rowRecord) {},
+				larakit.Repeater("items", "", larakit.SelectFrom[app.User]("user_id", "", "name", nil).Creating(noOption, larakit.TextInput("name", "")).
+					AllowCreating(func(context.Context) bool { return allowed })))}
+		})
+		got := dig(c.GetJSON("/admin/api/panel").AssertOK().JSON[any](), "resources.0.fields.0.look.fields.0.select.create") != nil
+		if got != allowed {
+			t.Errorf("allowed %v: create sent %v", allowed, got)
+		}
+	}
+}

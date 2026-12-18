@@ -46,6 +46,7 @@ type Post struct {
 	Rating     string
 	Category   string
 	Tags       *db.JSON[[]string]
+	Credits    *db.JSON[[]Credit]
 	Featured   bool
 	Priority   int64
 	Visibility string
@@ -60,6 +61,13 @@ type Post struct {
 
 	User   *User   `model:"belongs_to"`
 	Topics []Topic `model:"belongs_to_many"`
+}
+
+// Credit is a row of the credits that a post lists, each with an author, a topic and a role.
+type Credit struct {
+	UserID  *int64 `json:"user_id"`
+	TopicID *int64 `json:"topic_id"`
+	Role    string `json:"role"`
 }
 
 type Topic struct {
@@ -111,6 +119,7 @@ type PostInput struct {
 	Status     string     `json:"status"`
 	Category   string     `json:"category"`
 	Tags       []string   `json:"tags"`
+	Credits    []Credit   `json:"credits"`
 	Topics     []int64    `json:"topics"`
 	Note       string     `json:"note"`
 	Rating     string     `json:"rating"`
@@ -173,6 +182,8 @@ func fill(in PostInput, p *Post) {
 	p.Title, p.Status, p.Note = in.Title, in.Status, in.Note
 	list := db.NewJSON(append([]string{}, in.Tags...))
 	p.Category, p.Tags = in.Category, &list
+	credits := db.NewJSON(append([]Credit{}, in.Credits...))
+	p.Credits = &credits
 	p.Topics = larakit.Related[Topic](in.Topics)
 }
 
@@ -218,6 +229,10 @@ func Posts() *larakit.Resource[Post] {
 			larakit.Textarea("note", "Publishing note").VisibleWhen("status", "published"),
 			larakit.CustomField("stars/stars", "rating", "Rating").Props(map[string]any{"max": 5}),
 			larakit.FileUpload("cover", "Cover").Image().MaxSize(2048),
+			larakit.Repeater("credits", "",
+				larakit.SelectFrom[User]("user_id", "", "name", nil),
+				larakit.SelectFrom[Topic]("topic_id", "", "name", nil).Creating(addTopic, larakit.TextInput("name", "Name")),
+				larakit.TextInput("role")),
 		), larakit.Tab("Publishing",
 			larakit.Section("Publishing",
 				larakit.Toggle("featured", "Featured").OnColor("success").Helper("Shown first on the home page."),
@@ -622,6 +637,14 @@ var Migrations = []db.Migration{
 	}},
 	{Name: "2026_12_04_000008_add_covers", Run: func(ctx context.Context) error {
 		return schema.Alter(ctx, "posts", func(t *schema.Blueprint) { t.String("cover").Default("") })
+	}},
+	{Name: "2026_12_18_000009_add_credits", Run: func(ctx context.Context) error {
+		if err := schema.Alter(ctx, "posts", func(t *schema.Blueprint) { t.JSON("credits").Default("[]") }); err != nil {
+			return err
+		}
+		credits := db.NewJSON([]Credit{{UserID: new(int64(2)), TopicID: new(int64(1)), Role: "editor"}})
+		_, err := db.Table("posts").Where("id", "=", 2).Update(ctx, db.Values{"credits": credits})
+		return err
 	}},
 }
 

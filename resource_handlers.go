@@ -413,6 +413,7 @@ func (s *Resource[T]) routes(route *routing.Router, prefix string) {
 	route.Get(base+"/files/{field}", seen(s.file))
 	route.Get(base+"/options/{field}", seen(s.choose))
 	route.Post(base+"/options/{field}", seen(s.addChoice))
+	rowOptionRoutes(route, base+"/options", s.fields, seen(s.choose), seen(s.addChoice))
 	route.Get(base+"/{id}", seen(s.show))
 	route.Put(base+"/{id}", seen(s.edit))
 	route.Patch(base+"/{id}/cell", seen(s.editCell))

@@ -45,6 +45,14 @@ func (s *Resource[T]) formFields(ctx context.Context) []Field {
 		if !f.Choosing.New.allowed(ctx) {
 			f.Choosing.New = nil
 		}
+		if f.Type == "repeater" {
+			f.Look.Fields = slices.Clone(f.Look.Fields)
+			for i := range f.Look.Fields {
+				if !f.Look.Fields[i].Choosing.New.allowed(ctx) {
+					f.Look.Fields[i].Choosing.New = nil
+				}
+			}
+		}
 		list = append(list, f.inLanguage(ctx))
 	}
 	return list
@@ -179,4 +187,9 @@ func starts(fields []Field) map[string]any {
 		}
 	}
 	return values
+}
+
+// refusedInPlainForm reports a row field that a form of an action or a page can't have.
+func refusedInPlainForm(f Field) bool {
+	return f.Choosing.Remote || f.Choosing.New != nil || f.Type == "hidden"
 }
