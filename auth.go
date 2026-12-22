@@ -85,21 +85,26 @@ func intended(r *web.Request, fallback string) string {
 // AuthPages are the panel's own pages for signing in, resetting a forgotten password and changing one's
 // profile. Make them with [Auth].
 type AuthPages struct {
-	at              string
-	noReset         bool
-	noProfile       bool
-	name, email     string
-	validate        func(r *web.Request, email, password string) (any, error)
-	signIn          func(r *web.Request, user any, remember bool) error
-	onSignIn        func(r *web.Request, user any) error
-	sendReset       func(r *web.Request, email string, send func(ctx context.Context, link string) error) error
-	resetPassword   func(r *web.Request, email, token, password string) error
-	current         func(r *web.Request) any
-	update          func(r *web.Request, values db.Values) error
-	emailTaken      func(r *web.Request, email string) (bool, error)
-	owner           func(ctx context.Context, email string) (string, error) // the id of who has the email, or ""
-	create          func(ctx context.Context, name, email, password string) (any, error)
-	count           func(ctx context.Context) (int, error)
+	at            string
+	noReset       bool
+	noProfile     bool
+	name, email   string
+	validate      func(r *web.Request, email, password string) (any, error)
+	signIn        func(r *web.Request, user any, remember bool) error
+	onSignIn      func(r *web.Request, user any) error
+	sendReset     func(r *web.Request, email string, send func(ctx context.Context, link string) error) error
+	resetPassword func(r *web.Request, email, token, password string) error
+	current       func(r *web.Request) any
+	update        func(r *web.Request, values db.Values) error
+	emailTaken    func(r *web.Request, email string) (bool, error)
+	owner         func(ctx context.Context, email string) (string, error) // the id of who has the email, or ""
+	create        func(ctx context.Context, name, email, password string) (any, error)
+	count         func(ctx context.Context) (int, error)
+	// setPassword gives the user with this email a new password, hashed, which ends the sessions they have.
+	setPassword func(ctx context.Context, email, password string) error
+	// unhashed is how many users have a password that isn't a hash, so that nobody can sign in with it, and the
+	// ids of the first of them.
+	unhashed        func(ctx context.Context) (int, []string, error)
 	userType        reflect.Type
 	panel           *Panel
 	resetRouteNamed bool
@@ -184,6 +189,33 @@ func Auth[U auth.Authenticatable]() *AuthPages {
 		return keyOf(u), nil
 	}
 	a.count = func(ctx context.Context) (int, error) { return model.Query[U]().Count(ctx) }
+	a.setPassword = func(ctx context.Context, email, password string) error {
+		hashed, err := hash.Make(ctx, password)
+		if err != nil {
+			return err
+		}
+		u, err := model.Query[U]().WhereEq(a.email, email).First(ctx)
+		if err != nil {
+			return err
+		}
+		return model.Update(ctx, &u, db.Values{"password": hashed})
+	}
+	a.unhashed = func(ctx context.Context) (int, []string, error) {
+		// Every hash the framework reads is bcrypt's. An empty password is that of someone who signs in another way.
+		plain := func() *model.Builder[U] {
+			return model.Query[U]().Where("password", "<>", "").WhereNotLike("password", "$2%", true)
+		}
+		n, err := plain().Count(ctx)
+		if err != nil || n == 0 {
+			return 0, nil, err
+		}
+		found, err := plain().OrderBy("id").Limit(3).Get(ctx)
+		ids := make([]string, len(found))
+		for i := range found {
+			ids[i] = fmt.Sprint(keyOf(&found[i]))
+		}
+		return n, ids, err
+	}
 	return a
 }
 

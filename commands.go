@@ -30,6 +30,7 @@ func (p *Panel) registerCommands(app *laravel.Registrar) {
 type userCommand struct {
 	panel                 *Panel
 	name, email, password string
+	reset                 bool
 }
 
 func (*userCommand) Name() string { return "larakit:user" }
@@ -44,6 +45,7 @@ func (u *userCommand) Flags(flags *flag.FlagSet) {
 	flags.StringVar(&u.name, "name", "", "The user's `name`; asked when left out")
 	flags.StringVar(&u.email, "email", "", "The user's `email`; asked when left out")
 	flags.StringVar(&u.password, "password", "", "The user's `password`; read from LARAKIT_USER_PASSWORD, or asked, hidden, when left out. A flag shows in the process list, the environment doesn't")
+	flags.BoolVar(&u.reset, "reset", false, "Give the user who has the email a new password, in place of adding someone")
 }
 
 func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
@@ -66,37 +68,65 @@ func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
 		}
 		return value, check(value)
 	}
-	name, err := ask(strings.TrimSpace(u.name), "Name", false, func(v string) error {
-		if strings.TrimSpace(v) == "" {
-			return errors.New("enter a name")
+	var name string
+	var err error
+	if u.reset && u.name != "" {
+		return errors.New("--reset changes only the password: leave --name out")
+	}
+	if !u.reset {
+		name, err = ask(strings.TrimSpace(u.name), "Name", false, func(v string) error {
+			if strings.TrimSpace(v) == "" {
+				return errors.New("enter a name")
+			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	email, err := ask(strings.TrimSpace(u.email), "Email", false, func(v string) error {
 		v = strings.TrimSpace(v)
 		if at, err := mail.ParseAddress(v); err != nil || at.Address != v {
 			return errors.New("enter an email address, such as name@example.com")
 		}
-		// The id lets larakit install make that account the first super admin.
-		if owner, err := a.owner(ctx, v); err != nil {
-			return err
-		} else if owner != "" {
-			return fmt.Errorf("another account uses %s. Their id is %s.", v, owner)
-		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
+	name, email = strings.TrimSpace(name), strings.TrimSpace(email)
 	if u.password == "" {
 		// Programs that make users, such as larakit install, hand the password over here: unlike a flag, the
 		// environment doesn't show in the process list.
 		u.password = os.Getenv(userPasswordEnv)
 	}
-	password, err := ask(u.password, "Password", true, func(v string) error {
+	owner, err := a.owner(ctx, email)
+	if err != nil {
+		return err
+	}
+	reset := u.reset
+	switch {
+	case reset && owner == "":
+		return fmt.Errorf("no account uses %s", email)
+	case !reset && owner != "":
+		// Someone who types the password can still choose; a program that passed it gets the error.
+		if u.password == "" {
+			reset, err = c.Confirm(ctx, fmt.Sprintf("%s has an account already. Give it a new password?", email), false)
+			if err != nil {
+				return err
+			}
+		}
+		if !reset {
+			c.Info("To give that account a new password, run larakit:user --reset.")
+			// The id lets larakit install make that account the first super admin.
+			return fmt.Errorf("another account uses %s. Their id is %s.", email, owner)
+		}
+	}
+	question := "Password"
+	if reset {
+		question = "New password"
+	}
+	password, err := ask(u.password, question, true, func(v string) error {
 		if len([]rune(v)) < 8 {
 			return errors.New("use at least 8 characters")
 		}
@@ -105,11 +135,18 @@ func (u *userCommand) Run(ctx context.Context, c *console.Console) error {
 	if err != nil {
 		return err
 	}
-	id, err := a.create(ctx, strings.TrimSpace(name), strings.TrimSpace(email), password)
+	if reset {
+		if err := a.setPassword(ctx, email, password); err != nil {
+			return err
+		}
+		c.Successf("%s has a new password and can sign in at %s. Their id is %s.", email, p.loginPath(), owner)
+		return nil
+	}
+	id, err := a.create(ctx, name, email, password)
 	if err != nil {
 		return err
 	}
-	c.Successf("%s can sign in at %s. Their id is %v.", strings.TrimSpace(email), p.loginPath(), id)
+	c.Successf("%s can sign in at %s. Their id is %v.", email, p.loginPath(), id)
 	if p.Roles != nil {
 		c.Infof("To let them do everything, add %q to Roles.SuperAdmins.", fmt.Sprint(id))
 	}
@@ -230,13 +267,21 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	if a == nil || !migrate(a.table(), "where the people who sign in are kept") {
 		return out
 	}
+	// A password written to the table by hand, not hashed, never matches at sign-in.
+	plain, ids, err := a.unhashed(ctx)
+	if err == nil && plain > 0 {
+		if plain > len(ids) {
+			ids = append(ids, "...")
+		}
+		warn("%s can't sign in, as their password isn't hashed (id %s). Give them a new one with larakit:user --reset.", plural(plain, "person", "people"), strings.Join(ids, ", "))
+	}
 	switch n, err := a.count(ctx); {
 	case err != nil:
 		fail("The users can't be read: %v", err)
 	case n == 0:
 		warn("Nobody can sign in yet. Add someone with larakit:user.")
-	default:
-		ok("%s can sign in at %s.", plural(n, "person", "people"), p.loginPath())
+	case n > plain:
+		ok("%s can sign in at %s.", plural(n-plain, "person", "people"), p.loginPath())
 	}
 	if a.noReset {
 		return out
