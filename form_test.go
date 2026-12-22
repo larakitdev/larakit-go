@@ -162,14 +162,17 @@ func TestRowsOfActionAndPageFormsAreChecked(t *testing.T) {
 			func(context.Context, linesInput) (string, error) { return "", nil },
 			larakit.Repeater("lines", "", row),
 		))
-		for kind, want := range map[string]string{"action": "of an action's form can't be", "page": "of a page's form can't be"} {
+		for kind, want := range map[string]string{
+			"action": "larakit: action x: field items." + row.Key + " of an action's form can't be remote, create options or be hidden",
+			"page":   "larakit: page made: field lines." + row.Key + " of a page's form can't be remote, create options, be hidden or upload files",
+		} {
 			p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }}
 			if kind == "action" {
 				p.TopbarAction(action)
 			} else {
 				p.Pages = []*larakit.Page{page}
 			}
-			if err := p.Check(); err == nil || !strings.Contains(err.Error(), want) {
+			if err := p.Check(); err == nil || err.Error() != want {
 				t.Errorf("%s in a row of a %s form: got %v", name, kind, err)
 			}
 		}
@@ -191,7 +194,7 @@ func TestRelationshipSelectInARowIsRefused(t *testing.T) {
 	p := &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
 		Screens: []larakit.Screen{larakit.For[rowRecord]("rows", "Rows").Form(func(rowInput, *rowRecord) {},
 			larakit.Repeater("items", "", larakit.SelectMany[app.Topic]("topics", "", "name", nil)))}}
-	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "items") || !strings.Contains(err.Error(), "topics") || !strings.Contains(err.Error(), "relationship") {
+	if err := p.Check(); err == nil || err.Error() != "larakit: field items.topics in a repeater's row can't choose from a relationship" {
 		t.Fatalf("want a refusal of a relationship in a row, got %v", err)
 	}
 }
