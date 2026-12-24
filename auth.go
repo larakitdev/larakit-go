@@ -440,8 +440,8 @@ func (a *AuthPages) signInHandler(r *web.Request) *web.Response {
 	if in.Password == "" {
 		return web.Invalid("password", say(r, "auth.passwordRequired"))
 	}
-	// Five tries a minute for an email from one address, so nobody can guess a password.
-	key := "larakit:login:" + strings.ToLower(email) + "|" + r.IP()
+	// Five tries a minute for an email from one IPv4 address or IPv6 /64 network, so nobody can guess a password.
+	key := "larakit:login:" + strings.ToLower(email) + "|" + r.IPNetwork()
 	if _, err := rate.Check(r.Context(), key, rate.PerMinute(5)); err != nil {
 		return tooMany(r, "email", err)
 	}
@@ -480,7 +480,7 @@ func (a *AuthPages) forgot(r *web.Request) *web.Response {
 	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
 		return web.Invalid("email", say(r, "auth.emailInvalid"))
 	}
-	if _, err := rate.Attempt(r.Context(), "larakit:forgot:"+r.IP(), rate.PerMinute(5)); err != nil {
+	if _, err := rate.Attempt(r.Context(), "larakit:forgot:"+r.IPNetwork(), rate.PerMinute(5)); err != nil {
 		return tooMany(r, "email", err)
 	}
 	err := a.sendReset(r, email, func(ctx context.Context, link string) error {

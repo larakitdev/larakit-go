@@ -124,6 +124,18 @@ func TestTheSignInPageCanMove(t *testing.T) {
 	c.GetJSON("/admin/api/panel").AssertUnauthorized().AssertJSONPath("login", "/sign-in")
 }
 
+// Someone with an IPv6 /64 network has more addresses than anyone could count: they are one for the limits.
+func TestTheSignInLimitCountsAnIPv6NetworkOnce(t *testing.T) {
+	c, _ := authClient(t, nil)
+	guess := map[string]any{"email": "ada@example.com", "password": "guess"}
+	for i := range 5 {
+		c.WithIP("2001:db8:1:2::"+strconv.Itoa(i+1)).PostJSON("/admin/api/auth/login", guess).AssertStatus(http.StatusUnprocessableEntity)
+	}
+	right := map[string]any{"email": "ada@example.com", "password": "password"}
+	c.WithIP("2001:db8:1:2:8000::9").PostJSON("/admin/api/auth/login", right).AssertStatus(http.StatusTooManyRequests)
+	c.WithIP("2001:db8:1:3::1").PostJSON("/admin/api/auth/login", right).AssertOK()
+}
+
 func TestAPasswordIsResetByEmail(t *testing.T) {
 	c, mails := authClient(t, nil)
 	c.PostJSON("/admin/api/auth/forgot", map[string]any{"email": "ada@example.com"}).AssertOK()
