@@ -286,7 +286,7 @@ func (s *Resource[T]) checkForm() error {
 			errs = append(errs, fmt.Errorf("larakit: %s has two fields named %s", s.name, f.Key))
 		}
 		keys[f.Key] = true
-		errs = append(errs, f.checkLook())
+		errs = append(errs, f.checkLook(), f.checkRowSecrets())
 	}
 	if s.formColumns < 0 || s.formColumns > 12 {
 		errs = append(errs, fmt.Errorf("larakit: %s: a form has from 1 to 12 columns", s.name))

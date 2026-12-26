@@ -214,3 +214,49 @@ func TestRowCreateFollowsAllowCreating(t *testing.T) {
 		}
 	}
 }
+
+// A repeater's rows are read and saved whole, so a rule about who sees or changes one field of them would do nothing.
+func TestRulesOfARowFieldAreRefused(t *testing.T) {
+	never := func(context.Context) bool { return false }
+	field := func() larakit.Field { return larakit.TextInput("cost") }
+	resource := func(row larakit.Field) *larakit.Panel {
+		return &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
+			Screens: []larakit.Screen{larakit.For[rowRecord]("rows", "Rows").Form(func(rowInput, *rowRecord) {}, larakit.Repeater("items", "", row))}}
+	}
+	page := func(row larakit.Field) *larakit.Panel {
+		return &larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true },
+			Pages: []*larakit.Page{larakit.NewPage("made", "Made").Form(larakit.NewPageForm(
+				func(context.Context) (rowInput, error) { return rowInput{}, nil },
+				func(context.Context, rowInput) (string, error) { return "", nil },
+				larakit.Repeater("items", "", row),
+			))}}
+	}
+	refused := "larakit: field items.cost in a repeater's row can't have AllowSee, AllowChange, Hidden, HiddenOn, VisibleOn, Disabled or DisabledOn: rows are read and saved whole, so give the rule to items"
+	secret := "larakit: field items.cost in a repeater's row can't be a password: rows are sent to the form whole"
+	for name, c := range map[string]struct {
+		row  larakit.Field
+		want string
+	}{
+		"AllowSee":           {field().AllowSee(never), refused},
+		"AllowChange":        {field().AllowChange(never), refused},
+		"Hidden":             {field().Hidden(), refused},
+		"HiddenOn":           {field().HiddenOn(larakit.Edit), refused},
+		"VisibleOn":          {field().VisibleOn(larakit.Create), refused},
+		"Disabled":           {field().Disabled(), refused},
+		"DisabledOn":         {field().DisabledOn(larakit.Edit), refused},
+		"Password":           {field().Password(), secret},
+		"VisibleOn of both":  {field().VisibleOn(larakit.Create, larakit.Edit), ""},
+		"DisabledWhen":       {field().DisabledWhen("cost", "x"), ""},
+		"without such rules": {field(), ""},
+	} {
+		for kind, p := range map[string]*larakit.Panel{"resource": resource(c.row), "page": page(c.row)} {
+			got := ""
+			if err := p.Check(); err != nil {
+				got = err.Error()
+			}
+			if got != c.want {
+				t.Errorf("%s in a row of a %s: got %q, want %q", name, kind, got, c.want)
+			}
+		}
+	}
+}

@@ -264,6 +264,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	app.Middleware(func(m *laravel.Middleware) { m.Web.Append(web.MiddlewareFunc(errorFallback)) })
 	guard := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		r = r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r}))
+		cleanNUL(r)
 		if !p.Access(r) {
 			login := p.loginPath()
 			switch {
@@ -319,6 +320,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if a := p.pages(); a != nil {
 			route.Post(p.Path+"/logout", p.logout)
 			a.routes(route, p, web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+				cleanNUL(r)
 				return next(r.WithContext(context.WithValue(r, wordsKey{}, &words{p: p, r: r})))
 			}))
 		}

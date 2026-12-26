@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/date"
@@ -149,6 +150,10 @@ func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (
 	for key, v := range raw {
 		if len(v) > 0 && (v[0] == '"' || v[0] == 'n') {
 			body[key] = sent[key]
+		} else if bytes.Contains(v, []byte(`\u0000`)) {
+			if body[key], err = withoutNUL(v); err != nil {
+				return nil, err
+			}
 		} else {
 			body[key] = v
 		}
@@ -176,6 +181,47 @@ func guard(r *web.Request, fields []Field, values map[string]any, all []Field) (
 		own.SetSession(r.Session())
 	}
 	return own, nil
+}
+
+// cleanNUL takes the NUL characters out of everything the visitor sends. No text needs one, a search for one finds
+// nothing, and PostgreSQL refuses it, which would be an error of the server.
+func cleanNUL(r *web.Request) {
+	if strings.Contains(r.URL.RawQuery, "%00") {
+		r.URL.RawQuery = strings.ReplaceAll(r.URL.RawQuery, "%00", "")
+	}
+	r.Transform(func(_ string, value any) any {
+		if text, ok := value.(string); ok {
+			return strings.ReplaceAll(text, "\x00", "")
+		}
+		return value
+	})
+}
+
+// withoutNUL reads a JSON value and takes the NUL characters out of its texts. Numbers stay exactly as sent.
+func withoutNUL(raw json.RawMessage) (any, error) {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	var clean func(v any) any
+	clean = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			return strings.ReplaceAll(v, "\x00", "")
+		case []any:
+			for i := range v {
+				v[i] = clean(v[i])
+			}
+		case map[string]any:
+			for key := range v {
+				v[key] = clean(v[key])
+			}
+		}
+		return v
+	}
+	return clean(v), nil
 }
 
 // starts are the defaults of these fields.

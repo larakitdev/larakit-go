@@ -180,3 +180,20 @@ func TestEntriesHaveOneLabel(t *testing.T) {
 		}
 	}
 }
+
+// An entry inside a list that the visitor may not see is left out: its value, and its label too.
+func TestHiddenEntryOfAListIsLeftOut(t *testing.T) {
+	see := func(ok bool) func(context.Context) bool { return func(context.Context) bool { return ok } }
+	list := NewInfolist(RepeatableEntry("items", "Items",
+		TextEntry("sku"),
+		TextEntry("cost").Label("Secret cost").AllowSee(see(false)),
+		TextEntry("price").AllowSee(see(true)),
+	))
+	out, err := json.Marshal(list.define(context.Background()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(out); strings.Contains(s, "cost") || !strings.Contains(s, `"sku"`) || !strings.Contains(s, `"price"`) {
+		t.Fatalf("want sku and price without cost, got %s", s)
+	}
+}

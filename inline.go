@@ -355,6 +355,9 @@ func (s *Resource[T]) editCell(r *web.Request) *web.Response {
 	if refused != nil {
 		return refused
 	}
+	if takenIndex(r, tableOf(reflect.TypeFor[T]()), err) != nil {
+		return web.Invalid("value", say(r, "server.taken"))
+	}
 	if err != nil {
 		return web.Fail(err)
 	}

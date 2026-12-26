@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 
+	"go.laravel.com/db"
 	"go.laravel.com/web"
 )
 
@@ -146,7 +148,8 @@ func (s *Resource[T]) importCSV(r *web.Request) *web.Response {
 		rowMap := make(map[string]string, len(colIndex))
 		for idx, key := range colIndex {
 			if idx < len(rec) {
-				rowMap[key] = strings.TrimSpace(rec[idx])
+				// A file is no input that cleanNUL sees.
+				rowMap[key] = strings.TrimSpace(strings.ReplaceAll(rec[idx], "\x00", ""))
 			} else {
 				rowMap[key] = ""
 			}
@@ -165,7 +168,7 @@ func (s *Resource[T]) importCSV(r *web.Request) *web.Response {
 		}
 		if err := cfg.importRow(r, rowMap); err != nil {
 			failed++
-			rowErrors = append(rowErrors, importRowError{Row: rowNum, Message: err.Error()})
+			rowErrors = append(rowErrors, importRowError{Row: rowNum, Message: rowMessage(r, err)})
 			continue
 		}
 		imported++
@@ -176,4 +179,17 @@ func (s *Resource[T]) importCSV(r *web.Request) *web.Response {
 		"failed":   failed,
 		"errors":   rowErrors,
 	})
+}
+
+// rowMessage is what a row that was not imported says. The database's own words, with its tables and SQL, are not for
+// the visitor, so they go to the log.
+func rowMessage(r *web.Request, err error) string {
+	if _, ok := errors.AsType[*db.QueryError](err); !ok {
+		return err.Error()
+	}
+	if db.IsUniqueViolation(err) {
+		return say(r, "server.taken")
+	}
+	slog.ErrorContext(r, "larakit: a row was not imported", "error", err)
+	return say(r, "page.wentWrong")
 }

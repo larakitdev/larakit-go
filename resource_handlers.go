@@ -268,7 +268,7 @@ func (s *Resource[T]) store(r *web.Request) *web.Response {
 		}
 		return s.saveRoles(ctx, own, id(&m))
 	}); err != nil {
-		return web.Fail(err)
+		return s.fail(r, Create, err)
 	}
 	return web.Created(map[string]any{"id": id(&m)})
 }
@@ -353,7 +353,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		return db.AfterCommit(ctx, func(ctx context.Context) error { s.letGo(ctx, files, &m); return nil })
 	})
 	if err != nil {
-		return web.Fail(err)
+		return s.fail(r, Edit, err)
 	}
 	if stale {
 		return web.JSON(map[string]any{"message": say(r, "server.changed"), "version": now, "values": values}).WithStatus(409)

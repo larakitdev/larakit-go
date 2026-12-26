@@ -685,6 +685,11 @@ func (f Field) checkLook() error {
 			if sub.linked != nil {
 				return fmt.Errorf("larakit: field %s.%s in a repeater's row can't choose from a relationship", f.Key, sub.Key)
 			}
+			// Rows are read and saved whole. A row that was moved, added or taken out has no old one to take a value back
+			// from, so the server can't hold a visitor to a rule about one field of them.
+			if sub.see != nil || sub.change != nil || len(sub.HiddenIn)+len(sub.DisabledIn) > 0 {
+				return fmt.Errorf("larakit: field %s.%s in a repeater's row can't have AllowSee, AllowChange, Hidden, HiddenOn, VisibleOn, Disabled or DisabledOn: rows are read and saved whole, so give the rule to %s", f.Key, sub.Key, f.Key)
+			}
 			if err := errors.Join(sub.checkLook(), sub.checkChoices()); err != nil {
 				return err
 			}
@@ -753,6 +758,15 @@ func fieldIcons(fields []Field) []string {
 }
 
 func (f Field) secret() bool { return f.Look.Input == "password" }
+
+// checkRowSecrets refuses a password in a repeater's row, in a form that starts with saved values: the rows are sent
+// whole, the password with them.
+func (f Field) checkRowSecrets() error {
+	if i := slices.IndexFunc(f.Look.Fields, Field.secret); i >= 0 {
+		return fmt.Errorf("larakit: field %s.%s in a repeater's row can't be a password: rows are sent to the form whole", f.Key, f.Look.Fields[i].Key)
+	}
+	return nil
+}
 
 func hasOptions(kind string) bool {
 	return kind == "select" || kind == "radio" || kind == "checkboxes" || kind == "buttons"

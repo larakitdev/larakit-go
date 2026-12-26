@@ -74,11 +74,13 @@ func (e Entry) inLanguage(ctx context.Context) Entry {
 	return e
 }
 
-// entriesIn are the entries with their made labels in the visitor's language.
+// entriesIn are the entries that this visitor sees, with their made labels in the visitor's language.
 func entriesIn(ctx context.Context, entries []Entry) []Entry {
-	out := make([]Entry, len(entries))
-	for i, e := range entries {
-		out[i] = e.inLanguage(ctx)
+	out := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.seen(ctx) {
+			out = append(out, e.inLanguage(ctx))
+		}
 	}
 	return out
 }
