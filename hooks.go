@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/larakitdev/larakit-go/action"
 	"go.laravel.com/web"
@@ -20,7 +21,12 @@ var Hooks = []string{
 	"form.before", "form.after",
 	"infolist.before", "infolist.after",
 	"body.start", "body.end",
+	"auth.login.before", "auth.login.after",
 }
+
+// loginHooks are the render hooks around the panel's own sign-in form. Guests see them, so they are on the
+// sign-in page and not in the definition of the panel.
+var loginHooks = []string{"auth.login.before", "auth.login.after"}
 
 // RenderHook attaches one or more native [HookItem] elements to a named UI render hook slot.
 type RenderHook struct {
@@ -131,6 +137,15 @@ func (p *Panel) RenderHook(name string, items ...HookItem) *Panel {
 	return p
 }
 
+// renderHooks are the panel's render hooks, then each plugin's in the order of the plugins.
+func (p *Panel) renderHooks() []RenderHook {
+	out := slices.Clone(p.Hooks)
+	for _, plugin := range p.Plugins {
+		out = append(out, plugin.Hooks...)
+	}
+	return out
+}
+
 func checkNoneAction(kind string, a action.Action[None], seen map[string]bool, types, icons map[string]bool) error {
 	if !a.Valid() {
 		return fmt.Errorf("larakit: %s %q needs a name and a function", kind, a.Name())
@@ -158,17 +173,29 @@ func (p *Panel) checkTopbarActions(types, icons map[string]bool) error {
 
 func (p *Panel) checkHooks(types, icons map[string]bool) error {
 	seenActions := map[string]bool{}
+	errs := checkHookItems(p.Hooks, seenActions, types, icons)
+	for _, plugin := range p.Plugins {
+		for _, err := range checkHookItems(plugin.Hooks, seenActions, types, icons) {
+			errs = append(errs, fmt.Errorf("larakit: plugin %s: %s", plugin.manifest.ID, strings.TrimPrefix(err.Error(), "larakit: ")))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func checkHookItems(hooks []RenderHook, seenActions, types, icons map[string]bool) []error {
 	var errs []error
-	for _, h := range p.Hooks {
+	for _, h := range hooks {
 		if !slices.Contains(Hooks, h.Name) {
 			errs = append(errs, fmt.Errorf("larakit: unknown render hook %q", h.Name))
 			continue
 		}
 		for _, item := range h.Items {
-			errs = append(errs, item.check(h.Name, seenActions, types, icons))
+			if err := item.check(h.Name, seenActions, types, icons); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 func (h HookItem) check(hookName string, seenActions map[string]bool, types, icons map[string]bool) error {
@@ -178,6 +205,9 @@ func (h HookItem) check(hookName string, seenActions map[string]bool, types, ico
 	case "action":
 		if h.act == nil {
 			return fmt.Errorf("larakit: hook %q has a nil action", hookName)
+		}
+		if slices.Contains(loginHooks, hookName) {
+			return fmt.Errorf("larakit: hook %q can't have an action, since nobody is signed in there", hookName)
 		}
 		return checkNoneAction("hook action", *h.act, seenActions, types, icons)
 	case "badge":
@@ -233,7 +263,10 @@ func (p *Panel) defineTopbarActions(ctx context.Context) []action.Info {
 
 func (p *Panel) defineHooks(ctx context.Context) map[string][]HookItem {
 	out := map[string][]HookItem{}
-	for _, h := range p.Hooks {
+	for _, h := range p.renderHooks() {
+		if slices.Contains(loginHooks, h.Name) {
+			continue
+		}
 		for _, item := range h.Items {
 			if item.visible(ctx, p.gate) {
 				if item.Action != nil {
@@ -247,9 +280,48 @@ func (p *Panel) defineHooks(ctx context.Context) map[string][]HookItem {
 	return out
 }
 
+// guestHooks are the items around the sign-in form that this guest may see, and those of the panel's own icons
+// that they name.
+func (p *Panel) guestHooks(r *web.Request) (hooks map[string][]HookItem, icons map[string]string) {
+	hooks, icons = map[string][]HookItem{}, map[string]string{}
+	for _, h := range p.renderHooks() {
+		if !slices.Contains(loginHooks, h.Name) {
+			continue
+		}
+		for _, item := range h.Items {
+			if !item.visible(r, p.gate) {
+				continue
+			}
+			hooks[h.Name] = append(hooks[h.Name], item)
+			if path, ok := p.Icons[item.Symbol]; ok {
+				icons[item.Symbol] = path
+			}
+		}
+	}
+	return hooks, icons
+}
+
+// guestPlugins are the plugins whose React draws around the sign-in form: their ids and which of the two hooks,
+// and nothing else about them.
+func (p *Panel) guestPlugins() []map[string]any {
+	var out []map[string]any
+	for _, plugin := range p.Plugins {
+		var hooks []string
+		for _, hook := range plugin.manifest.Hooks {
+			if slices.Contains(loginHooks, hook) {
+				hooks = append(hooks, hook)
+			}
+		}
+		if len(hooks) > 0 {
+			out = append(out, map[string]any{"id": plugin.manifest.ID, "hooks": hooks})
+		}
+	}
+	return out
+}
+
 func (p *Panel) hookActions() []action.Action[None] {
 	var out []action.Action[None]
-	for _, h := range p.Hooks {
+	for _, h := range p.renderHooks() {
 		for _, item := range h.Items {
 			if item.Type == "action" && item.act != nil {
 				out = append(out, *item.act)
@@ -260,7 +332,7 @@ func (p *Panel) hookActions() []action.Action[None] {
 }
 
 func (p *Panel) findHookAction(name string) (HookItem, bool) {
-	for _, h := range p.Hooks {
+	for _, h := range p.renderHooks() {
 		for _, item := range h.Items {
 			if item.Type == "action" && item.act != nil && item.act.Name() == name {
 				return item, true

@@ -1,6 +1,7 @@
 package larakit_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,11 +13,25 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 )
+
+// ssoPlugin is a plugin whose server part draws below the sign-in form. icon may be empty.
+func ssoPlugin(icon string) *larakit.Plugin {
+	never := func(context.Context) bool { return false }
+	return &larakit.Plugin{
+		Manifest: []byte(`{"id":"sso","name":"SSO","version":"1.0.0","protocol":1,"languages":["go","rust"]}`),
+		Hooks: []larakit.RenderHook{{Name: "auth.login.after", Items: []larakit.HookItem{
+			larakit.HookText("or"),
+			larakit.HookButton("Sign in with Example", "/auth/example/redirect").Icon(icon),
+			larakit.HookBadge("Hidden").Icon("lock").Allow(never),
+		}}},
+	}
+}
 
 // signInApp is a test app of conformance/signin.json: who signs people in to the panel.
 func signInApp(t *testing.T, name string) *laraveltest.Client {
@@ -35,6 +50,12 @@ func signInApp(t *testing.T, name string) *laraveltest.Client {
 				p.Auth = larakit.AppAuth("/login").Logout("/logout")
 			case "none":
 				p.Auth = nil
+			case "hooks":
+				p.Icons = map[string]string{"example": "M4 4h16v16H4z"}
+				p.RenderHook("auth.login.before", larakit.HookText("Staff only"))
+				p.Plugins = append(p.Plugins, ssoPlugin("example"), &larakit.Plugin{
+					Manifest: []byte(`{"id":"badge","name":"Badge","version":"2.0.0","protocol":1,"languages":["go","rust"],"ui":"ui","hooks":["auth.login.after","topbar.end"]}`),
+				})
 			default:
 				t.Fatalf("signin.json names the app %q", name)
 			}
@@ -54,6 +75,10 @@ func signInApp(t *testing.T, name string) *laraveltest.Client {
 					return web.Fail(err)
 				}
 				return auth.RedirectIntended("/admin")
+			})
+			route.Get("/auth/example/refuse", func(r *web.Request) *web.Response {
+				inertia.Flash(r, "larakit", map[string]string{"type": "danger", "message": "Only people of Example may sign in."})
+				return web.Redirect("/admin/login")
 			})
 			route.Post("/logout", func(r *web.Request) *web.Response {
 				if err := auth.Logout(r); err != nil {
@@ -75,8 +100,8 @@ func pathOf(v string) string {
 	return v
 }
 
-// TestSignInConformance runs conformance/signin.json: the panel's own sign-in, the application's, and none, the
-// same in Go and Rust.
+// TestSignInConformance runs conformance/signin.json: the panel's own sign-in, the application's, none, and
+// what render hooks add to the panel's own, the same in Go and Rust.
 func TestSignInConformance(t *testing.T) {
 	raw, err := protocolFile(t, "../protocol/conformance/signin.json")
 	if err != nil {
@@ -94,7 +119,7 @@ func TestSignInConformance(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"pages", "app", "none"} {
+	for _, name := range []string{"pages", "app", "none", "hooks"} {
 		cases, ok := file.Apps[name]
 		if !ok {
 			t.Fatalf("signin.json has no app %q", name)

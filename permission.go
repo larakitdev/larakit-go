@@ -64,7 +64,7 @@ func (p *Panel) bindGate() {
 	for _, a := range p.TopbarActions {
 		p.permissions = append(p.permissions, Permission{Name: "topbar.action." + a.Name(), Label: cmp.Or(a.Text, a.Name()), Group: "Topbar"})
 	}
-	for _, h := range p.Hooks {
+	for _, h := range p.renderHooks() {
 		for _, item := range h.Items {
 			if item.Type == "action" && item.act != nil {
 				p.permissions = append(p.permissions, Permission{Name: "hook.action." + item.act.Name(), Label: cmp.Or(item.act.Text, item.act.Name()), Group: "Hooks"})

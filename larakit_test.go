@@ -46,8 +46,12 @@ func database() string {
 	return "sqlite::memory:"
 }
 
-// dig reads "data.0.cells.user.name", trying the longest key first so dotted keys work.
+// dig reads "data.0.cells.user.name", trying the longest key first so dotted keys work. A path that starts with /
+// is a JSON Pointer (RFC 6901), whose keys may have dots.
 func dig(v any, path string) any {
+	if pointer, ok := strings.CutPrefix(path, "/"); ok {
+		return point(v, strings.Split(pointer, "/"))
+	}
 	if path == "" {
 		return v
 	}
@@ -66,6 +70,24 @@ func dig(v any, path string) any {
 		}
 	}
 	return nil
+}
+
+func point(v any, keys []string) any {
+	for _, key := range keys {
+		switch x := v.(type) {
+		case map[string]any:
+			v = x[strings.NewReplacer("~1", "/", "~0", "~").Replace(key)]
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(x) {
+				return nil
+			}
+			v = x[i]
+		default:
+			return nil
+		}
+	}
+	return v
 }
 
 func TestConformance(t *testing.T) {

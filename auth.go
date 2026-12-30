@@ -385,7 +385,7 @@ func (a *AuthPages) page(kind string) func(r *web.Request) *web.Response {
 		if a.current(r) != nil && kind == "login" {
 			return web.Redirect(p.Path)
 		}
-		props := inertia.Props{"auth": a.info(r)}
+		props := inertia.Props{"auth": a.info(r, kind)}
 		component := LoginPage
 		switch kind {
 		case "forgot":
@@ -399,14 +399,28 @@ func (a *AuthPages) page(kind string) func(r *web.Request) *web.Response {
 	}
 }
 
-// info is what the pages of a guest show: the panel's name, look and language.
-func (a *AuthPages) info(r *web.Request) map[string]any {
+// info is what the pages of a guest show: the panel's name, look and language, and on the sign-in page
+// what render hooks add around its form.
+func (a *AuthPages) info(r *web.Request, kind string) map[string]any {
 	p := a.panel
 	locale, _, dir, messages := p.resolveLocale(r)
 	out := map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
 		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset}
 	if mode := visitorMode(r); mode != "" {
 		out["mode"] = mode
+	}
+	if kind != "login" {
+		return out
+	}
+	hooks, icons := p.guestHooks(r)
+	if len(hooks) > 0 {
+		out["hooks"] = hooks
+	}
+	if len(icons) > 0 {
+		out["icons"] = icons
+	}
+	if plugins := p.guestPlugins(); len(plugins) > 0 {
+		out["plugins"] = plugins
 	}
 	return out
 }

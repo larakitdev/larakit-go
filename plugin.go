@@ -29,6 +29,8 @@ type Plugin struct {
 	Dashboard []*Widget
 	// Pages are added to the menu, after the screens.
 	Pages []*Page
+	// Hooks are native items at render hooks, after the panel's own and in the order of [Panel.Plugins].
+	Hooks []RenderHook
 	// Presets are looks. The panel uses one as "id/name".
 	Presets map[string]Preset
 	// Routes adds requests, which only people allowed in the panel can make. Their paths must
