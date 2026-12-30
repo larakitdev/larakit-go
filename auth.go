@@ -356,6 +356,14 @@ func (a *AuthPages) routes(route *routing.Router, p *Panel, words web.Middleware
 	route.Middleware(words).Group(func(route *routing.Router) {
 		route.Get(a.at, a.page("login"))
 		route.Post(a.at, earlyForm) // the form, sent before the scripts run
+		if p.passwordsOff() {
+			if !a.noReset {
+				// An old link, such as one in an email, still leads somewhere.
+				route.Get(p.Path+"/forgot-password", a.toSignIn)
+				route.Get(p.Path+"/reset-password/{token}", a.toSignIn)
+			}
+			return
+		}
 		route.Post(p.Path+"/api/auth/login", a.signInHandler)
 		if !a.noReset {
 			route.Get(p.Path+"/forgot-password", a.page("forgot"))
@@ -368,6 +376,10 @@ func (a *AuthPages) routes(route *routing.Router, p *Panel, words web.Middleware
 	})
 }
 
+// toSignIn sends a guest to the sign-in page without keeping the address they came from, so that they don't go back
+// to it once they are signed in.
+func (a *AuthPages) toSignIn(*web.Request) *web.Response { return web.Redirect(a.at) }
+
 // profileRoutes are behind the panel's guard.
 func (a *AuthPages) profileRoutes(route *routing.Router, p *Panel) {
 	if a.noProfile {
@@ -375,7 +387,9 @@ func (a *AuthPages) profileRoutes(route *routing.Router, p *Panel) {
 	}
 	route.Get(p.Path+"/api/profile", a.profile)
 	route.Post(p.Path+"/api/profile", a.saveProfile)
-	route.Post(p.Path+"/api/profile/password", a.savePassword)
+	if !p.passwordsOff() {
+		route.Post(p.Path+"/api/profile/password", a.savePassword)
+	}
 }
 
 // page is the page of a guest, as an Inertia page: the sign-in form, or the forms of a forgotten password.
@@ -405,7 +419,10 @@ func (a *AuthPages) info(r *web.Request, kind string) map[string]any {
 	p := a.panel
 	locale, _, dir, messages := p.resolveLocale(r)
 	out := map[string]any{"protocol": 1, "name": p.Name, "logo": p.Logo, "logoDark": p.LogoDark, "theme": p.theme,
-		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset}
+		"locale": locale, "dir": dir, "messages": messages, "login": a.at, "home": p.Path, "reset": !a.noReset && !p.passwordsOff()}
+	if p.passwordsOff() {
+		out["passwords"] = false
+	}
 	if mode := visitorMode(r); mode != "" {
 		out["mode"] = mode
 	}
@@ -548,7 +565,11 @@ func (a *AuthPages) profile(r *web.Request) *web.Response {
 	if u == nil {
 		return web.Abort(401)
 	}
-	return web.JSON(map[string]any{"name": column(u, a.name), "email": column(u, a.email)})
+	out := map[string]any{"name": column(u, a.name), "email": column(u, a.email)}
+	if a.panel.passwordsOff() {
+		out["passwords"] = false
+	}
+	return web.JSON(out)
 }
 
 func (a *AuthPages) saveProfile(r *web.Request) *web.Response {

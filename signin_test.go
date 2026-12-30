@@ -1,10 +1,12 @@
 package larakit_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"testing/fstest"
@@ -50,10 +52,12 @@ func signInApp(t *testing.T, name string) *laraveltest.Client {
 				p.Auth = larakit.AppAuth("/login").Logout("/logout")
 			case "none":
 				p.Auth = nil
-			case "hooks":
+			case "hooks", "nopassword":
+				sso := ssoPlugin("example")
+				sso.NoPassword = name == "nopassword"
 				p.Icons = map[string]string{"example": "M4 4h16v16H4z"}
 				p.RenderHook("auth.login.before", larakit.HookText("Staff only"))
-				p.Plugins = append(p.Plugins, ssoPlugin("example"), &larakit.Plugin{
+				p.Plugins = append(p.Plugins, sso, &larakit.Plugin{
 					Manifest: []byte(`{"id":"badge","name":"Badge","version":"2.0.0","protocol":1,"languages":["go","rust"],"ui":"ui","hooks":["auth.login.after","topbar.end"]}`),
 				})
 			default:
@@ -119,7 +123,7 @@ func TestSignInConformance(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"pages", "app", "none", "hooks"} {
+	for _, name := range []string{"pages", "app", "none", "hooks", "nopassword"} {
 		cases, ok := file.Apps[name]
 		if !ok {
 			t.Fatalf("signin.json has no app %q", name)
@@ -177,6 +181,56 @@ func TestSignInConformance(t *testing.T) {
 			}
 		})
 	}
+}
+
+// With NoPasswordReset the addresses of the forgotten password pages are the application's, also with passwords off.
+func TestNoPasswordLeavesTheApplicationItsOwnResetPages(t *testing.T) {
+	c := client(t, func(o *laravel.Options) {
+		withInertia(o)
+		withAuth(o, func(p *larakit.Panel) {
+			sso := ssoPlugin("")
+			sso.NoPassword = true
+			p.Auth = larakit.Auth[Member]().NoPasswordReset()
+			p.Plugins = append(p.Plugins, sso)
+		})
+		o.Routes.Web = func(route *routing.Router, _ *config.Config) {
+			route.Get("/admin/forgot-password", func(*web.Request) *web.Response { return web.Text("The application's own page") })
+			route.Get("/admin/reset-password/{token}", func(*web.Request) *web.Response { return web.Text("The application's own page") })
+		}
+	}).WithoutRedirects()
+	for _, at := range []string{"/admin/forgot-password", "/admin/reset-password/abc"} {
+		if got := c.Get(at).AssertOK().Body; got != "The application's own page" {
+			t.Errorf("%s answers %q", at, got)
+		}
+	}
+	c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"}).AssertNotFound()
+	c.PostJSON("/admin/api/auth/forgot", map[string]any{"email": "ada@example.com"}).AssertNotFound()
+	c.PostJSON("/admin/api/auth/reset", map[string]any{"email": "ada@example.com"}).AssertNotFound()
+}
+
+// With passwords off, the four password endpoints are found by nobody, whatever the method: not by a guest, whom they
+// give no session, and not by someone signed in.
+func TestWithoutPasswordsNobodyFindsAPasswordEndpoint(t *testing.T) {
+	c := signInApp(t, "nopassword")
+	body := map[string]any{"email": "ada@example.com", "password": "password", "current_password": "password"}
+	tryAll := func(who string) {
+		for _, path := range []string{"/admin/api/auth/login", "/admin/api/auth/forgot", "/admin/api/auth/reset", "/admin/api/profile/password"} {
+			for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+				request := httptest.NewRequest(method, path, bytes.NewReader(mustJSON(body)))
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set("Accept", "application/json")
+				if got := c.Do(request).Status; got != http.StatusNotFound {
+					t.Errorf("%s: %s %s answers %d", who, method, path, got)
+				}
+			}
+		}
+	}
+	tryAll("a guest")
+	c.GetJSON("/admin/api/panel").AssertStatus(http.StatusUnauthorized)
+	// The client does keep a session: the application's own sign-in makes one that the panel takes.
+	c.PostJSON("/login", body)
+	c.GetJSON("/admin/api/panel").AssertOK()
+	tryAll("someone signed in")
 }
 
 // The default the installer writes, Larakit's own pages, needs the user model and nothing else: the pages, the

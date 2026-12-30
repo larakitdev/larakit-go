@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
@@ -101,6 +102,48 @@ func TestDoctorFindsPasswordsThatAreNotHashed(t *testing.T) {
 	c.Command("larakit:doctor").AssertErrorOutputContains("1 person " + warning + " (id ").AssertErrorOutputContains("1 person can sign in at /admin/login.")
 	c.Command("larakit:user --reset --email ada@example.com --password new-password").AssertSuccessful()
 	c.Command("larakit:doctor").AssertErrorOutputMissing(warning).AssertErrorOutputContains("2 people can sign in at /admin/login.")
+}
+
+// With passwords off, nobody's password matters and no reset email is sent, so larakit:doctor says nothing of them.
+func TestDoctorWithPasswordsOff(t *testing.T) {
+	// Each half has a test of its own, so the first one's database transaction ends before the second one starts.
+	start := func(t *testing.T, noPassword bool) *laraveltest.Client {
+		c := client(t, func(o *laravel.Options) {
+			withInertia(o)
+			withAuth(o, func(p *larakit.Panel) {
+				sso := ssoPlugin("")
+				sso.NoPassword = noPassword
+				p.Plugins = append(p.Plugins, sso)
+			})
+			o.Config.App.Env, o.Config.Mail.Mailer = "production", "log"
+			o.Config.Queue.Default = "database"
+			o.Config.Queue.Connections = map[string]config.QueueConnection{"database": {Driver: "database", Table: "no_jobs"}}
+		})
+		seedMembers(t, c.Context())
+		if _, err := db.Table("members").Where("email", "=", "ada@example.com").Update(c.Context(), db.Values{"password": "password"}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	t.Run("on", func(t *testing.T) {
+		start(t, false).Command("larakit:doctor").AssertErrorOutputContains("password isn't hashed").
+			AssertErrorOutputContains("The table no_jobs is missing").
+			AssertErrorOutputContains("MAIL_MAILER is log in production").AssertErrorOutputContains("1 person can sign in at /admin/login.")
+	})
+	t.Run("off", func(t *testing.T) {
+		c := start(t, true)
+		c.Command("larakit:doctor").AssertErrorOutputMissing("password isn't hashed").AssertErrorOutputMissing("no_jobs").
+			AssertErrorOutputMissing("MAIL_MAILER").AssertErrorOutputMissing("can sign in at").
+			AssertErrorOutputContains("Passwords are off: a plugin signs people in at /admin/login. The users' table has 2 people.")
+		// The table says who has an account, not who can sign in, so an empty one is no reason to add someone.
+		for _, gone := range []struct{ email, left string }{{"bob@example.com", "1 person"}, {"ada@example.com", "0 people"}} {
+			if _, err := db.Table("members").Where("email", "=", gone.email).Delete(c.Context()); err != nil {
+				t.Fatal(err)
+			}
+			c.Command("larakit:doctor").AssertErrorOutputMissing("Nobody can sign in yet").
+				AssertErrorOutputContains("The users' table has " + gone.left + ".")
+		}
+	})
 }
 
 func TestMakeUserNeedsAuth(t *testing.T) {

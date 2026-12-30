@@ -125,13 +125,18 @@ type Panel struct {
 	// Roles keeps roles and permissions in the database, in place of Can.
 	Roles *Roles
 	// Plugins add screens, widgets, looks and components.
-	Plugins     []*Plugin
+	Plugins []*Plugin
+	// pluginAlone marks the panel in which [Plugin.Check] tests a plugin, which has no sign-in.
+	pluginAlone bool
 	tenancy     func(ctx context.Context) ([]Tenant, error)
 	rolesScreen *rolesScreen
 	screens     []Screen
 	widgets     []*Widget
 	permissions []Permission
 	gate        gate
+
+	// passwordless are the plugins that had NoPassword set when the panel was checked.
+	passwordless []*Plugin
 }
 
 var (
@@ -255,6 +260,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				return fmt.Errorf("larakit: plugin %s: %w", plugin.manifest.ID, err)
 			}
 		}
+	}
+	if err := p.checkBooted(); err != nil {
+		return err
 	}
 	p.registerCommands(app)
 	// Global, so that every answer of the panel has them, whoever drew it: see securityHeaders. Appended, so inside

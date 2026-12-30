@@ -267,8 +267,13 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	if a == nil || !migrate(a.table(), "where the people who sign in are kept") {
 		return out
 	}
+	var plain int
+	var ids []string
+	var err error
+	if !p.passwordsOff() {
+		plain, ids, err = a.unhashed(ctx)
+	}
 	// A password written to the table by hand, not hashed, never matches at sign-in.
-	plain, ids, err := a.unhashed(ctx)
 	if err == nil && plain > 0 {
 		if plain > len(ids) {
 			ids = append(ids, "...")
@@ -278,12 +283,15 @@ func doctor(ctx context.Context, p *Panel) []finding {
 	switch n, err := a.count(ctx); {
 	case err != nil:
 		fail("The users can't be read: %v", err)
+	case p.passwordsOff():
+		// The table doesn't say who the plugin signs in, or whether it adds people itself.
+		ok("Passwords are off: a plugin signs people in at %s. The users' table has %s.", p.loginPath(), plural(n, "person", "people"))
 	case n == 0:
 		warn("Nobody can sign in yet. Add someone with larakit:user.")
 	case n > plain:
 		ok("%s can sign in at %s.", plural(n-plain, "person", "people"), p.loginPath())
 	}
-	if a.noReset {
+	if a.noReset || p.passwordsOff() {
 		return out
 	}
 	if q, found := cfg.Queue.Connections[cfg.Queue.Default]; found && q.Driver == "database" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -215,6 +216,108 @@ func TestPluginChecksItself(t *testing.T) {
 			t.Error("a broken plugin passed")
 		}
 	}
+}
+
+func TestNoPasswordChecks(t *testing.T) {
+	const (
+		noButton = "larakit: plugin sso: it turns passwords off, so it needs a button of its own at auth.login.before or auth.login.after, or one of them in the hooks of larakit.json"
+		noPages  = "larakit: plugin sso: it turns passwords off, which needs a panel with sign-in pages of its own"
+	)
+	button := larakit.HookButton("Sign in with Example", "/auth/example/redirect")
+	noPassword := func(hook string, items ...larakit.HookItem) *larakit.Plugin {
+		p := withHooks("sso", hook, items...)
+		p.NoPassword = true
+		return p
+	}
+	drawing := func(hook string) *larakit.Plugin {
+		return &larakit.Plugin{NoPassword: true,
+			Manifest: []byte(`{"id":"sso","name":"SSO","version":"1","protocol":1,"languages":["go"],"ui":"ui","hooks":["` + hook + `"]}`)}
+	}
+	own := larakit.Auth[Member]
+	for name, tc := range map[string]struct {
+		plugin *larakit.Plugin
+		auth   larakit.SignIn
+		want   string // "" when the panel starts
+		alone  string // the same for Plugin.Check
+	}{
+		"a button before":        {noPassword("auth.login.before", button), own(), "", ""},
+		"a button after":         {noPassword("auth.login.after", larakit.HookText("or"), button), own(), "", ""},
+		"draws before":           {drawing("auth.login.before"), own(), "", ""},
+		"draws after":            {drawing("auth.login.after"), own(), "", ""},
+		"nothing":                {noPassword("auth.login.after"), own(), noButton, noButton},
+		"a badge":                {noPassword("auth.login.after", larakit.HookBadge("Example").Href("/auth/example/redirect")), own(), noButton, noButton},
+		"a banner":               {noPassword("auth.login.after", larakit.HookBanner("Example")), own(), noButton, noButton},
+		"a text":                 {noPassword("auth.login.after", larakit.HookText("Example")), own(), noButton, noButton},
+		"a button elsewhere":     {noPassword("topbar.end", button), own(), noButton, noButton},
+		"draws elsewhere":        {drawing("topbar.end"), own(), noButton, noButton},
+		"the application's page": {noPassword("auth.login.after", button), larakit.AppAuth("/login"), noPages, ""},
+		"no sign-in":             {noPassword("auth.login.after", button), nil, noPages, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The buttons of the panel and of another plugin are there in every case, and never count.
+			panel := larakit.Panel{Path: "/admin", Access: func(*web.Request) bool { return true }, Auth: tc.auth,
+				Plugins: []*larakit.Plugin{withHooks("other", "auth.login.after", button), tc.plugin}}
+			panel.RenderHook("auth.login.after", button)
+			if got := message(panel.Check()); got != tc.want {
+				t.Errorf("Panel.Check: got %q, want %q", got, tc.want)
+			}
+			if got := message(tc.plugin.Check()); got != tc.alone {
+				t.Errorf("Plugin.Check: got %q, want %q", got, tc.alone)
+			}
+		})
+	}
+}
+
+// NoPassword is read once, when the panel is checked, so a Boot that sets it would skip those checks. The panel is
+// registered once here: laraveltest with RefreshDatabase registers it twice, and the second Check would see the change.
+func TestNoPasswordSetInBootStopsTheApplication(t *testing.T) {
+	const want = "larakit: plugin sso: NoPassword changed in Boot; set it before the panel is registered"
+	p := withHooks("sso", "auth.login.after", larakit.HookText("Example"))
+	p.Boot = func(*laravel.Registrar) error { p.NoPassword = true; return nil }
+	o := app.Options()
+	withInertia(&o)
+	withAuth(&o, func(panel *larakit.Panel) { panel.Plugins = append(panel.Plugins, p) })
+	started, err := laravel.New(o)
+	if err == nil {
+		_ = started.Close()
+	}
+	if got := message(err); !strings.Contains(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestNoPasswordChangedAfterTheStartDoesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		atStart   bool
+		login     int
+		passwords any
+	}{
+		"passwords on":  {false, http.StatusOK, nil},
+		"passwords off": {true, http.StatusNotFound, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sso := ssoPlugin("")
+			sso.NoPassword = tc.atStart
+			c, _ := authClient(t, func(p *larakit.Panel) { p.Plugins = append(p.Plugins, sso) })
+			sso.NoPassword = !tc.atStart
+			login := c.PostJSON("/admin/api/auth/login", map[string]any{"email": "ada@example.com", "password": "password"})
+			if login.Status != tc.login {
+				t.Errorf("the login endpoint answers %d, want %d", login.Status, tc.login)
+			}
+			profile := c.ActingAs(&Member{ID: 1, Name: "Ada", Email: "ada@example.com"}).GetJSON("/admin/api/profile").AssertOK()
+			if got := dig(profile.JSON[any](), "passwords"); got != tc.passwords {
+				t.Errorf("the profile says passwords: %v, want %v", got, tc.passwords)
+			}
+		})
+	}
+}
+
+// message is what err says, or "" without one.
+func message(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func noSettings(context.Context) (app.SettingsInput, error) { return app.SettingsInput{}, nil }
