@@ -13,11 +13,16 @@ import (
 )
 
 // validated validates the form's input as In: the rich editors among fields are cleaned first,
-// and an error of a field inside a list, such as a repeater's row, names the field by its label.
-func validated[In any](r *web.Request, fields []Field) (In, error) {
+// an error of a field inside a list, such as a repeater's row, names the field by its label, and
+// a value that is not among the choices of its field is refused. k may be nil.
+func validated[In any](r *web.Request, fields []Field, k *known) (In, error) {
 	cleanRichInput(r, fields)
 	in, err := r.Validate[In]()
-	return in, labelNested(r, err, fields)
+	var invalid *web.InputError
+	if err != nil && !errors.As(err, &invalid) {
+		return in, err
+	}
+	return in, withChosen(labelNested(r, err, fields), checkChosen(r, fields, k))
 }
 
 // labelNested puts the label of a field inside a list, in the visitor's language, in its messages,

@@ -93,7 +93,7 @@ func SelectSearch(key, label string, search func(ctx context.Context, text strin
 
 // SelectFrom chooses a record of another model, such as the author of a post, and searches its
 // column as the user types. query limits the records, nil is all of them. An empty label is made from the key.
-// The form's Rules must still check the value.
+// The server accepts only a record of query, or the one that is saved already.
 func SelectFrom[T any](key, label, column string, query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) Field {
 	var read path
 	var at place
@@ -146,7 +146,7 @@ func SelectFrom[T any](key, label, column string, query func(ctx context.Context
 //
 //	func fill(in PostInput, p *Post) { p.Tags = larakit.Related[Tag](in.Tags) }
 //
-// The form's Rules must still check the keys.
+// The server accepts only records of query, and those that are linked already.
 func SelectMany[T any](key, label, column string, query func(ctx context.Context, q *model.Builder[T]) *model.Builder[T]) Field {
 	f := SelectFrom(key, label, column, query).Multiple()
 	f.linked = func(v any) []any {
@@ -255,7 +255,7 @@ func (f Field) Creating[In any](save func(ctx context.Context, in In) (Choice, e
 	n := f.Choosing.New.copy()
 	n.Fields = fields
 	n.save = func(r *web.Request) (Choice, error) {
-		in, err := validated[In](r, fields)
+		in, err := validated[In](r, fields, nil)
 		if err != nil {
 			return Choice{}, err
 		}
@@ -364,7 +364,7 @@ func (f Field) Native() Field { f.Choosing.Native = true; return f }
 func (f Field) checkChoices() error {
 	c := f.Choosing
 	if !hasOptions(f.Type) {
-		if c != (Choosing{}) || f.Options != nil {
+		if f.anyValue || c != (Choosing{}) || f.Options != nil {
 			return fmt.Errorf("larakit: field %s is not a select, so it has no choices", f.Key)
 		}
 		return nil

@@ -20,7 +20,7 @@ type PageForm struct {
 	columns int
 	input   reflect.Type
 	load    func(ctx context.Context) (any, error)
-	save    func(r *web.Request) (string, error)
+	save    func(r *web.Request, k *known) (string, error)
 }
 
 // NewPageForm makes a form for a page. It accepts [Field] values and layout groups such as
@@ -37,8 +37,8 @@ func NewPageForm[In any](load func(ctx context.Context) (In, error), save func(c
 		items: append([]Item{}, items...),
 		input: reflect.TypeFor[In](),
 		load:  func(ctx context.Context) (any, error) { return load(ctx) },
-		save: func(r *web.Request) (string, error) {
-			in, err := validated[In](r, fields)
+		save: func(r *web.Request, k *known) (string, error) {
+			in, err := validated[In](r, fields, k)
 			if err != nil {
 				return "", err
 			}
@@ -133,7 +133,7 @@ func (f *PageForm) shown(ctx context.Context) []Field {
 }
 
 // guarded keeps what the visitor may not change as it was, and drops what is no field.
-func (f *PageForm) guarded(r *web.Request) (*web.Request, error) {
+func (f *PageForm) guarded(r *web.Request) (*web.Request, *known, error) {
 	var closed []Field
 	for _, field := range f.fields {
 		if !field.open(r, Edit) {
@@ -142,17 +142,9 @@ func (f *PageForm) guarded(r *web.Request) (*web.Request, error) {
 	}
 	kept := map[string]any{}
 	if len(closed) > 0 {
-		in, err := f.load(r)
+		all, err := f.now(r)
 		if err != nil {
-			return nil, err
-		}
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		all := map[string]any{}
-		if err := json.Unmarshal(raw, &all); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, field := range closed {
 			if v, ok := all[field.Key]; ok && !field.secret() {
@@ -160,7 +152,22 @@ func (f *PageForm) guarded(r *web.Request) (*web.Request, error) {
 			}
 		}
 	}
-	return guard(r, closed, kept, f.fields)
+	own, err := guard(r, closed, kept, f.fields)
+	return own, knows(r, closed, func() (map[string]any, error) { return f.now(r) }), err
+}
+
+// now are the values that the page has, with the numbers exactly as they are.
+func (f *PageForm) now(ctx context.Context) (map[string]any, error) {
+	in, err := f.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := plainJSON(in)
+	all, _ := v.(map[string]any)
+	if err == nil && all == nil {
+		err = fmt.Errorf("larakit: a page's form loads %T, which is not an object", in)
+	}
+	return all, err
 }
 
 func (p *Page) saveForm(r *web.Request) *web.Response {
@@ -170,11 +177,11 @@ func (p *Page) saveForm(r *web.Request) *web.Response {
 	if !p.allowed(r) || !p.canSave(r) {
 		return web.Abort(403)
 	}
-	own, err := p.form.guarded(r)
+	own, k, err := p.form.guarded(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	msg, err := p.form.save(own)
+	msg, err := p.form.save(own, k)
 	if err != nil {
 		return web.Fail(err)
 	}

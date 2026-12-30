@@ -27,7 +27,7 @@ func Ask[T, In any](name, label string, run func(ctx context.Context, m *T, in I
 		if err := checkActionFiles(r, fields); err != nil {
 			return "", err
 		}
-		in, err := validated[In](r, fields)
+		in, err := validated[In](r, fields, nil)
 		if err != nil {
 			return "", err
 		}
@@ -136,7 +136,7 @@ func Call[In any](name, label string, run func(ctx context.Context, in In) (stri
 		if !ok {
 			return "", errors.New("larakit: a call runs only for a request")
 		}
-		in, err := validated[In](r, nil)
+		in, err := validated[In](r, nil, nil)
 		if err != nil {
 			return "", err
 		}

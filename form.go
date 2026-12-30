@@ -116,6 +116,7 @@ type Field struct {
 	path       path
 	forRoles   bool // a RolesField, whose value is kept with the roles, not in the model
 	fileErr    error
+	anyValue   bool   // takes values that are not among the choices (see [Field.AnyValue])
 	problem    string // a mistake found while the field was made, reported by the panel check
 	made       bool   // the label was made from the key, so the visitor's language may have its own (see [labelIn])
 }

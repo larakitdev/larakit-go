@@ -32,7 +32,7 @@ type Resource[T any] struct {
 	actions         []action.Action[T]
 	headers         []action.Action[None]
 	with            []string
-	read            func(r *web.Request) (func(m *T), error)
+	read            func(r *web.Request, k *known) (func(m *T), error)
 	input           reflect.Type // the In of the form
 	copyErr         error        // why a Form without fill can't copy In to the model
 	forgotten       func() []string
@@ -394,8 +394,8 @@ func (s *Resource[T]) Form[In any](fill func(in In, m *T), items ...Item) *Resou
 			})
 		}
 	}
-	s.read = func(r *web.Request) (func(m *T), error) {
-		in, err := validated[In](r, fields)
+	s.read = func(r *web.Request, k *known) (func(m *T), error) {
+		in, err := validated[In](r, fields, k)
 		return func(m *T) { fill(in, m) }, err
 	}
 	return s

@@ -251,7 +251,7 @@ func (s *Resource[T]) store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	fill, err := s.read(own)
+	fill, err := s.read(own, knows(r, fields, nil))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -303,7 +303,7 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	// Validation reads the body, so it must not run while the row is locked.
-	fill, err := s.read(own)
+	fill, err := s.read(own, knows(r, fields, func() (map[string]any, error) { return s.chosenNow(r, m) }))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -359,6 +359,20 @@ func (s *Resource[T]) edit(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"message": say(r, "server.changed"), "version": now, "values": values}).WithStatus(409)
 	}
 	return web.JSON(map[string]any{"id": id(&m)})
+}
+
+// chosenNow are the values of the record's fields that have choices, and of its repeaters.
+func (s *Resource[T]) chosenNow(ctx context.Context, m T) (map[string]any, error) {
+	if err := s.loadLinks(ctx, &m); err != nil {
+		return nil, err
+	}
+	values := map[string]any{}
+	for _, f := range s.fields {
+		if f.chooses() || f.Type == "repeater" {
+			values[f.Key] = f.value(&m)
+		}
+	}
+	return values, nil
 }
 
 // state reads the form values that this visitor sees, and a version that changes with them.
